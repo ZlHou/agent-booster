@@ -6,7 +6,7 @@
   中文 | <a href="README.en.md">English</a>
 </p>
 
-<h1 align="center">自动评审推进器（Agent Booster v1.4.0）</h1>
+<h1 align="center">自动评审推进器（Agent Booster v1.5.0）</h1>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-booster-review"><img src="https://img.shields.io/npm/v/agent-booster-review?style=flat-square&color=0969da" alt="npm version" height="20" /></a>
@@ -57,7 +57,7 @@ openclaw plugins install npm:agent-booster-review
 npm install agent-booster-review
 ```
 
-## 内建管理台（v1.4.0：DSH 0.2.x–0.4.x 多版本兼容）
+## 内建管理台（v1.5.0：DSH 0.2.x–0.4.x 多版本兼容）
 
 直接运行以下命令即可在本机打开管理台（仅监听 `127.0.0.1`，不对外网开放）：
 
@@ -84,7 +84,10 @@ npm run ui:preview
   - `advisor`（持续会话评审）：持续旁听会话可见对话，支持四层约束（`conversation > session > project > system`）、四级严重度（`info`/`nit`/`concern`/`blocker`）、`source.kind: "advisor"` 自评审排除、增量评审（`### Session update`）、保守默认（`Nothing to add`）及仅对用户可见的 QA 通道。
 - **可选交付时复核**：长耗时任务完成修改后、向用户汇报前，可增加一层只读深度复核，高风险项强制返回 `revise` 或 `defer_human`。
 - **假进度 / 空转检测（`nudge_continue`）**：当主会话仅回复状态文本（如“正在处理”）且没有任何运行中的后台任务、活跃子代理或后续工具调用时，自动触发催办并指明下一步具体动作。
-- **脱敏摘要与失败关闭**：所有非 `allow` 动作一律强制配对 `decision: "deny"`，自动生成 `<= 240` 字符的脱敏 `guardianSummary`（及 `<= 120` 字符的 `advisorSummary`），支持熔断器与连续催办上限。
+- **确定性快筛与风险评分（`riskScore` / `fastPathAllow`）**：常规只读操作在本地毫秒级判定零风险放行，仅命中高危操作符、敏感路径、破坏性命令、外联网络或截断证据时升级复核。
+- **渐进上线与防死锁**：内置 `enforce` / `audit`（试运行，记录 `wouldDeny` / `wouldRedact`）、`allow_notify` 仅告警放行档位、超轮次自动降级为建议（`maxRounds`，默认 8）、`waive` 显式豁免与 `.agent-booster/disabled` 应急暂停开关。
+- **防篡改哈希链审计与输出脱敏**：JSONL 审计日志自动维护 SHA-256 `prevHash`/`hash` 哈希链并支持 `verify` 校验（Python 与 Node 双端兼容）；新增 `redact-output` 用于工具输出与回复持久化前脱敏，以及 `callId` 单次调用绑定。
+- **脱敏摘要与失败关闭**：所有阻断类非 `allow` 动作一律强制配对 `decision: "deny"`，自动生成 `<= 240` 字符的脱敏 `guardianSummary`（及 `<= 120` 字符的 `advisorSummary`），支持熔断器与连续催办上限。
 
 ## 辅助脚本用法（兼容 Windows / Linux / macOS）
 
@@ -107,7 +110,19 @@ python3 skills/agent-booster/scripts/redact_and_check.py log \
   --log-file .agent-booster/audit.jsonl --tool bash --mode progression --reviewer-path inline \
   --verdict '{"decision":"allow","action":"allow","reason":"Read-only check inside workspace.","riskLevel":"low"}'
 
-# 查看当前模式、裁决统计与最近记录
+# 校验 JSONL 审计日志 SHA-256 哈希链完整性
+python3 skills/agent-booster/scripts/redact_and_check.py verify \
+  --log-file .agent-booster/audit.jsonl
+
+# 输出侧脱敏（支持 audit 试运行模式）
+python3 skills/agent-booster/scripts/redact_and_check.py redact-output \
+  --text "result token=secret123" --enforcement enforce
+
+# 记录显式豁免（waive）
+python3 skills/agent-booster/scripts/redact_and_check.py waive \
+  --log-file .agent-booster/audit.jsonl --finding-id dec-001 --reason "已人工确认安全"
+
+# 查看当前模式、执行策略、应急暂停状态与最近记录
 python3 skills/agent-booster/scripts/redact_and_check.py status \
   --config .agent-booster/config.json --log-file .agent-booster/audit.jsonl --recent 5
 ```
@@ -119,6 +134,20 @@ npm run check:bundle   # 校验 lib/skill-content.js 与 SKILL.md 同步
 npm test               # Python 辅助脚本单元测试
 npm run test:ui        # Node 本地状态层与 DSH Web Client 契约测试
 ```
+
+## 致谢与友情链接（Acknowledgements）
+
+Agent Booster 的设计与迭代受益于以下优秀的开源项目，特此致谢：
+
+- [PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review) — Trust Suite 展示规范、状态命令与评审评估思路
+- [Xinlong-Wu/dsh-auto-review](https://github.com/Xinlong-Wu/dsh-auto-review) — 设置页折叠卡片、原子写入配置、JSONL `fsync` 与摘要长度约束
+- [delef/dsh-plugin-auto-review](https://github.com/delef/dsh-plugin-auto-review) — 全局/会话级评审路由、一次性 `callId` 消费与授权锚点隔离
+- [AtropinolTT/dsh-auto-review](https://github.com/AtropinolTT/dsh-auto-review) — 预执行与交付时双层复核架构
+- [csyangwen/dsh-memory-evolve](https://github.com/csyangwen/dsh-memory-evolve) — 持续会话评审（`advisor`）、约束管理与悬浮面板交互思路
+- [nk3750/clawlens](https://github.com/nk3750/clawlens) — 哈希链防篡改 JSONL 审计日志、确定性风险评分与 `allow_notify` 档位
+- [F4bioo/berry-shield](https://github.com/F4bioo/berry-shield) — `audit` / `enforce` 双轨试运行模式与输出侧持久化前脱敏
+- [andreidavid/codex-review](https://github.com/andreidavid/codex-review) — 毫秒级快筛、轮次上限降级防死锁、`waive` 豁免与应急跳过开关
+- [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) — 对抗式挑战评审（`adversarial`）与后台异步复核模式
 
 ## License
 

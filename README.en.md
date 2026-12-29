@@ -6,7 +6,7 @@
   <a href="README.md">中文</a> | English
 </p>
 
-<h1 align="center">Agent Booster (v1.4.0)</h1>
+<h1 align="center">Agent Booster (v1.5.0)</h1>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-booster-review"><img src="https://img.shields.io/npm/v/agent-booster-review?style=flat-square&color=0969da" alt="npm version" height="20" /></a>
@@ -34,7 +34,7 @@ A read-only, fail-closed, multi-turn **safety and autonomous progression reviewe
 | **Management UI** | Includes `lib/client.js` (DSH Web Client bundle), `ui/index.html`, and `bin/preview-server.mjs` for mode switching, 4-layer constraint editing, deferred human queue, and JSONL audit log viewing |
 | **Compatibility notes** | - DSH: native `cordis.patch.yml` + `dsh.client`, `lib/index.js` (`ctx.skills.registerProvider` / `register` fallback + optional `agentBoosterUi` service & `/api/agent-booster/*` routes), and `lib/client.js` (`window.__ModuleLoader__` multi-version slots: `settings.section`, `settings.plugins.tab`, `settings.plugin.item`)<br>- OpenClaw: native `openclaw.plugin.json` manifest + `lib/openclaw.js` (`skills: ["./skills"]`)<br>- Helpers & UI: Windows / Linux / macOS, stdlib-only Python / Node 18+ |
 
-## Integrated Management UI (v1.4.0: DSH 0.2.x–0.4.x)
+## Integrated Management UI (v1.5.0: DSH 0.2.x–0.4.x)
 
 Launch the loopback-only management console locally (`127.0.0.1`):
 
@@ -57,6 +57,20 @@ npm run check:bundle
 npm test
 npm run test:ui
 ```
+
+## Acknowledgements
+
+Agent Booster builds upon ideas from the following open-source projects:
+
+- [PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review) — Trust Suite conventions, status reporting, and evaluation patterns
+- [Xinlong-Wu/dsh-auto-review](https://github.com/Xinlong-Wu/dsh-auto-review) — Settings plugin card, atomic config persistence, JSONL `fsync`, and summary bounds
+- [delef/dsh-plugin-auto-review](https://github.com/delef/dsh-plugin-auto-review) — Per-session reviewer routing, single-use `callId` binding, and authorization anchor isolation
+- [AtropinolTT/dsh-auto-review](https://github.com/AtropinolTT/dsh-auto-review) — Two-layer pre-execution and delivery-time review architecture
+- [csyangwen/dsh-memory-evolve](https://github.com/csyangwen/dsh-memory-evolve) — Persistent session advisor mode, layered constraints, and panel UX
+- [nk3750/clawlens](https://github.com/nk3750/clawlens) — Hash-chained tamper-evident JSONL logs, deterministic local risk scoring, and `allow_notify`
+- [F4bioo/berry-shield](https://github.com/F4bioo/berry-shield) — `audit` / `enforce` rollout modes and output-side redaction prior to persistence
+- [andreidavid/codex-review](https://github.com/andreidavid/codex-review) — Fast-path pre-filtering, round-cap demotion, `waive` suppression, and kill-switch control
+- [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) — Steerable adversarial review and background async review workflows
 
 ## License
 
