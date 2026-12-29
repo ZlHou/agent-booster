@@ -1,6 +1,6 @@
 {
   "name": "agent-booster-review",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "自动评审推进器（Agent Booster）：只读、失败关闭的多轮安全评审与自主推进插件及跨平台 Agent Skill，兼容 DSH、OpenClaw、Claude Code、Codex、Antigravity (agy) 与 OpenCode。",
   "type": "module",
   "main": "./lib/index.js",
