@@ -79,7 +79,7 @@ unblocked branch. Ask the user **only** when zero autonomous progress remains.
   → Remind the main agent to stop returning status-only text and immediately
   execute the next concrete step (tool call or subagent delegation).
 
-## Part 4: Session Advisor Constraints & Severity (Scenario 9)
+## Part 4: Persistent Session Advisor Constraints & Severity
 
 Four-layer constraint hierarchy (most local wins on conflict):
 1. **`system`**: Global baseline policy (read-only reviewer, no secrets echoed,

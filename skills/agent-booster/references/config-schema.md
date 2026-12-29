@@ -1,8 +1,8 @@
 # Auto-Review Policy & Configuration Reference
 
-Distilled from `PerryLink/dsh-auto-review` (`src/config.ts`, `src/review.ts`,
-`src/isolation.ts`, `src/phocinae.ts`) and extended with multi-turn autonomous
-progression controls.
+Distilled from `PerryLink/dsh-auto-review` and extended with multi-turn
+autonomous progression controls, persistent session advisor settings, delivery
+review, and redacted JSONL audit logging.
 
 ## Policy Values (`ToolReviewPolicy`)
 
@@ -62,7 +62,7 @@ idleClaimDetection:
   requireNoFollowUpTurn: true      # trigger only when no tool call or continuation is queued
   maxConsecutiveNudges: 3          # escalate to user if main agent stalls repeatedly
 
-advisor:                           # Scenario 9 (dsh-memory-evolve)
+advisor:                           # persistent session advisor mode
   enabled: true
   visibleSurfaceOnly: true         # observe user + agent reply text for dialogue review
   excludeAdvisorSource: true       # filter source.kind === "advisor" (no self-review)
@@ -75,6 +75,17 @@ advisor:                           # Scenario 9 (dsh-memory-evolve)
     - project
     - session
     - conversation
+
+deliveryReview:                    # optional second-layer review before final handoff
+  enabled: false
+  readOnlySubagent: true
+  highSeverityAction: revise       # revise | defer_human
+
+auditLog:                          # offline redacted JSONL audit trail
+  enabled: true
+  path: ".agent-booster/audit.jsonl"
+  fsync: true
+  guardianSummaryMaxChars: 240
 
 riskPolicy:
   maxAutoAllow: medium        # low | medium | high
