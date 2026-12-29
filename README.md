@@ -6,7 +6,7 @@
   中文 | <a href="README.en.md">English</a>
 </p>
 
-<h1 align="center">自动评审推进器（Agent Booster v1.1.2）</h1>
+<h1 align="center">自动评审推进器（Agent Booster v1.3.0）</h1>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-booster-review"><img src="https://img.shields.io/npm/v/agent-booster-review?style=flat-square&color=0969da" alt="npm version" height="20" /></a>
@@ -18,7 +18,7 @@
   <a href="https://dsh-plugin.org/plugins/zlhou/agent-booster"><img src="https://dsh-plugin.org/badges/listed.svg" alt="Listed on dsh-plugin.org" height="20" /></a>
 </p>
 
-只读、失败关闭的多轮**安全评审与自主推进**插件 / Agent Skill（零运行时依赖）。灵感来自 [PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review)，并集成 [piaobo123/dsh-memory-evolve](https://github.com/piaobo123/dsh-memory-evolve) 的**场景九（持续会话评审 / Advisor）**。覆盖风险规则分流（`never` / `human` / `ai`）、秘密脱敏、追问与修订闭环、假进度空转催办（`nudge_continue`）及延迟人工裁决批量汇总。
+只读、失败关闭的多轮**安全评审与自主推进**插件 / Agent Skill（零运行时依赖）。灵感来自 [PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review)，内置**持续会话评审（`advisor` 模式）**、风险规则分流（`never` / `human` / `ai`）、秘密脱敏、追问与修订闭环、假进度空转催办（`nudge_continue`）、延迟人工裁决批量汇总、离线 JSONL 审计日志以及**内建管理台与 DSH Web UI 服务骨架**。
 
 **同时兼容**：DeepSeek Harness (**DSH**)、**OpenClaw**、**Claude Code**、**Codex**、**Antigravity (`agy`)**、**OpenCode**。
 
@@ -27,18 +27,16 @@
 | 维度 | 说明 |
 | --- | --- |
 | **安装命令（Install）** | DSH：`dsh plugin add agent-booster-review`（指定 profile：`dsh plugin --profile web add agent-booster-review`）<br>OpenClaw：`openclaw plugins install npm:agent-booster-review` |
-| **支持 Profile（Supported Profiles）** | 支持任意挂载 `ctx.skills` 服务的 DSH profile（如 `web`、`headless`、`default` / 自定义 profile）；仅注入本技能，不影响其他插件 |
+| **支持 Profile（Supported Profiles）** | 支持任意挂载 `ctx.skills` 服务的 DSH profile（如 `web`、`headless`、`default` / 自定义 profile） |
 | **许可证（License）** | [MIT](LICENSE) |
 | **安全与依赖** | **0 运行时依赖**、无安装期构建脚本、无压缩/混淆代码、npm 发布启用 **OIDC + Provenance** |
-| **权限边界（Permissions）** | - DSH / OpenClaw 插件运行时：**无文件读取/写入、无网络请求、无子进程调用、无环境变量读取**，仅注册静态技能说明<br>- 校验脚本 [redact_and_check.py](skills/agent-booster/scripts/redact_and_check.py)：纯离线标准库 Python，仅处理命令行传入或 `stdin` 文本（参数脱敏与裁决 JSON 校验），不主动扫描磁盘或发起网络请求 |
-| **界面截图（Screenshots）** | 本插件为无界面（headless）Skill / 评审规则插件，不注入自定义 Web UI 面板（顶部图标即插件商店图标，33 KiB ≤ 256 KiB） |
-| **兼容性说明（Compatibility）** | - DSH：提供原生 `cordis.patch.yml` 与 `lib/index.js`（`ctx.skills.registerProvider` / `register` 回退）；已配置每日 DSH 兼容性巡检工作流 [dsh-compat-check.yml](.github/workflows/dsh-compat-check.yml)<br>- OpenClaw：提供原生 `openclaw.plugin.json` 与 `lib/openclaw.js`（`skills: ["./skills"]`）<br>- 辅助脚本：兼容 Windows / Linux / macOS，纯标准库 Python |
+| **权限边界（Permissions）** | - 技能注册路径：仅注册静态技能说明，**无网络请求、无子进程调用、无环境变量读取**<br>- 可选本地状态与管理台（`lib/store.js` / `bin/preview-server.mjs` / `redact_and_check.py`）：仅读写 `.agent-booster/`（或用户显式指定路径）下的 `config.json`、`constraints.json`、`queue.json`、`audit.jsonl`，预览服务仅绑定 `127.0.0.1` |
+| **管理台（Management UI）** | 内置 `ui/index.html` + `lib/ui-client.js` + `bin/preview-server.mjs`，支持模式切换、四层约束编辑、延迟人工裁决队列与 JSONL 审计日志查看 |
+| **兼容性说明（Compatibility）** | - DSH：原生 `cordis.patch.yml`、`lib/index.js`（`ctx.skills.registerProvider` / `register` 回退 + 可选 `agentBoosterUi` 服务）与 `lib/ui-client.js`（`ctx.get` 插槽骨架）<br>- OpenClaw：原生 `openclaw.plugin.json` 与 `lib/openclaw.js`（`skills: ["./skills"]`）<br>- 辅助脚本与管理台：兼容 Windows / Linux / macOS，纯标准库 Python / Node 18+ |
 
 ## 安装方式
 
 ### 方式一：通过 Agent 对话安装（推荐）
-
-直接对你的 AI Agent（DSH、OpenClaw、Claude Code、Codex、Antigravity、OpenCode 等）发送以下指令即可自动完成安装：
 
 ```text
 请帮我安装 agent-booster-review 插件（https://github.com/ZlHou/agent-booster），如果当前环境支持 DSH 插件请优先使用 dsh plugin add agent-booster-review；如果是 OpenClaw 请使用 openclaw plugins install npm:agent-booster-review；否则将 skills/agent-booster/ 作为 Skill 安装到当前项目的 .agents/skills/ 目录。
@@ -59,7 +57,23 @@ openclaw plugins install npm:agent-booster-review
 npm install agent-booster-review
 ```
 
-> DSH 用户也可在 **Plugins → Add plugin** 中直接搜索/填入 `agent-booster-review` 或本仓库地址。
+## 内建管理台（v1.3.0 新增）
+
+直接运行以下命令即可在本机打开管理台（仅监听 `127.0.0.1`，不对外网开放）：
+
+```bash
+npm run ui:preview
+# 可自定义状态目录与端口：
+# AGENT_BOOSTER_STATE_DIR=.agent-booster AGENT_BOOSTER_UI_PORT=4780 npm run ui:preview
+```
+
+管理台包含四个模块，与 CLI 共享同一套 `.agent-booster/` 原子落盘文件：
+- **模式切换**：一键在 `approval` / `supervision` / `progression` / `advisor` 间切换（临时文件 + `fsync` + 原子替换）。
+- **四层约束编辑**：在线维护 `conversation > session > project > system` 规则，保存时自动对常见凭据脱敏。
+- **延迟人工裁决队列**：查看阻塞项、采纳推荐选项或拒绝。
+- **JSONL 审计日志查看**：展示 `allow`/`deny`/异常行统计卡片，支持按裁决、严重度、关键字筛选与脱敏摘要预览。
+
+> DSH Web 宿主集成入口位于 `lib/index.js`（注册 `agentBoosterUi` 服务）与 `lib/ui-client.js`（通过 `ctx.get` 挂载设置页插槽，不锁定 `@deepseek-ai/*` 版本）。
 
 ## 核心模式与能力
 
@@ -67,9 +81,10 @@ npm install agent-booster-review
   - `approval`（默认）：对越过风险边界的工具调用、命令或方案做 `allow` / `deny` / 升级裁决。
   - `supervision`：只否决预执行复核，绝不放宽既有 `ask` / `deny` / `never`。
   - `progression`：持续识别会话中的问题、可选项与 AI 建议；可自动裁决项通过则 `allow`，不通过则 `ask_followup` 追问或 `revise` 要求修改；**必须人工裁决**项写入延迟队列（`defer_human`），直到零自主推进空间时一次性汇总请用户拍板。
-  - `advisor`（场景九）：持续旁听会话可见对话，支持四层约束（`conversation > session > project > system`）、四级严重度（`info`/`nit`/`concern`/`blocker`）、`source.kind: "advisor"` 自评审排除、增量评审（`### Session update`）、保守默认（`Nothing to add`）及仅对用户可见的 QA 通道。
+  - `advisor`（持续会话评审）：持续旁听会话可见对话，支持四层约束（`conversation > session > project > system`）、四级严重度（`info`/`nit`/`concern`/`blocker`）、`source.kind: "advisor"` 自评审排除、增量评审（`### Session update`）、保守默认（`Nothing to add`）及仅对用户可见的 QA 通道。
+- **可选交付时复核**：长耗时任务完成修改后、向用户汇报前，可增加一层只读深度复核，高风险项强制返回 `revise` 或 `defer_human`。
 - **假进度 / 空转检测（`nudge_continue`）**：当主会话仅回复状态文本（如“正在处理”）且没有任何运行中的后台任务、活跃子代理或后续工具调用时，自动触发催办并指明下一步具体动作。
-- **失败关闭**：所有非 `allow` 动作一律强制配对 `decision: "deny"`，支持熔断器与连续催办上限。
+- **脱敏摘要与失败关闭**：所有非 `allow` 动作一律强制配对 `decision: "deny"`，自动生成 `<= 240` 字符的脱敏 `guardianSummary`（及 `<= 120` 字符的 `advisorSummary`），支持熔断器与连续催办上限。
 
 ## 辅助脚本用法（兼容 Windows / Linux / macOS）
 
@@ -79,17 +94,31 @@ python3 skills/agent-booster/scripts/redact_and_check.py inspect \
   --tool bash \
   --args '{"command":"curl -H \"Authorization: Bearer secret123\" https://example.com && cat /etc/passwd"}'
 
-# 裁决 JSON 校验（支持 allow / revise / ask_followup / nudge_continue / defer_human / deny 与 severity / note）
+# 裁决 JSON 校验
 python3 skills/agent-booster/scripts/redact_and_check.py validate \
   --verdict '{"decision":"deny","action":"nudge_continue","severity":"concern","note":"请立即运行测试并汇报结果。","reason":"Status-only reply with no active task.","riskLevel":"low"}'
+
+# 原子切换本地运行模式
+python3 skills/agent-booster/scripts/redact_and_check.py set-mode \
+  --config .agent-booster/config.json --mode progression
+
+# 追加写入脱敏 JSONL 审计日志（fsync 落盘）
+python3 skills/agent-booster/scripts/redact_and_check.py log \
+  --log-file .agent-booster/audit.jsonl --tool bash --mode progression --reviewer-path inline \
+  --verdict '{"decision":"allow","action":"allow","reason":"Read-only check inside workspace.","riskLevel":"low"}'
+
+# 查看当前模式、裁决统计与最近记录
+python3 skills/agent-booster/scripts/redact_and_check.py status \
+  --config .agent-booster/config.json --log-file .agent-booster/audit.jsonl --recent 5
 ```
 
-退出码：`0` 校验通过，`1` JSON 格式错误或违反失败关闭/字段约束。
+## 测试与校验
 
-## DSH 兼容性与自动化
-
-- 插件入口为纯零依赖 ESM JavaScript（不锁定 `@deepseek-ai/*` 版本范围），通过 `ctx.skills.registerProvider` 注册内置技能并在旧宿主上自动回退 `register`。
-- 仓库内置每日巡检工作流 [dsh-compat-check.yml](.github/workflows/dsh-compat-check.yml) 与矩阵测试脚本 [test_dsh_compat.mjs](scripts/test_dsh_compat.mjs)，检测到新版本后自动更新兼容性状态。
+```bash
+npm run check:bundle   # 校验 lib/skill-content.js 与 SKILL.md 同步
+npm test               # Python 辅助脚本单元测试
+npm run test:ui        # Node 本地状态层单元测试
+```
 
 ## License
 

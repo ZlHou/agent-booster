@@ -5,9 +5,10 @@
  * multi-line JavaScript (avoiding minified-code scanner warnings).
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = resolve(import.meta.dirname, "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const skillMdPath = resolve(repoRoot, "skills/agent-booster/SKILL.md");
 const outPath = resolve(repoRoot, "lib/skill-content.js");
 const checkOnly = process.argv.includes("--check");
