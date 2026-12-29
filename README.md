@@ -22,7 +22,7 @@
 
 | Harness | 入口 / 清单 | 安装方式 |
 | --- | --- | --- |
-| **DeepSeek Harness (DSH)** | `lib/index.js` + `cordis.patch.yml` | `dsh plugin add agent-booster` |
+| **DeepSeek Harness (DSH)** | `lib/index.js` + `cordis.patch.yml` | `dsh plugin add agent-booster-review` |
 | **OpenClaw** | `lib/openclaw.js` + `openclaw.plugin.json` | 通过 ClawHub / npm 安装 |
 | **Claude Code** | `.claude-plugin/plugin.json` + `skills/` | 复制或挂载 `.claude-plugin` / `skills/agent-booster` |
 | **Codex / OpenCode / Antigravity (agy)** | `skills/agent-booster/SKILL.md` | 放入 `.agents/skills/agent-booster/` 或全局 skills 目录 |

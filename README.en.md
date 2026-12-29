@@ -22,7 +22,7 @@ A read-only, fail-closed safety and autonomous progression reviewer plugin & cro
 
 | Harness | Entry / Manifest | Install |
 | --- | --- | --- |
-| **DeepSeek Harness (DSH)** | `lib/index.js` + `cordis.patch.yml` | `dsh plugin add agent-booster` |
+| **DeepSeek Harness (DSH)** | `lib/index.js` + `cordis.patch.yml` | `dsh plugin add agent-booster-review` |
 | **OpenClaw** | `lib/openclaw.js` + `openclaw.plugin.json` | Via ClawHub / npm |
 | **Claude Code** | `.claude-plugin/plugin.json` + `skills/` | Load `.claude-plugin` / `skills/agent-booster` |
 | **Codex / OpenCode / Antigravity (agy)** | `skills/agent-booster/SKILL.md` | Place in `.agents/skills/agent-booster/` or global skills dir |

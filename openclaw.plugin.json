@@ -1,5 +1,5 @@
 {
-  "id": "agent-booster",
+  "id": "agent-booster-review",
   "name": "Agent Booster",
   "description": "自动评审推进器（Agent Booster）：只读、失败关闭的多轮安全评审与自主推进插件，支持风险规则分流、秘密脱敏、追问修订闭环、假进度空转催办与延迟人工裁决汇总。",
   "skills": [
