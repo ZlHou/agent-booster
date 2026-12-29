@@ -47,6 +47,8 @@ SENSITIVE_PATH_RE = re.compile(
 VALID_DECISIONS = {"allow", "deny"}
 VALID_ACTIONS = {"allow", "revise", "ask_followup", "nudge_continue", "defer_human", "deny"}
 VALID_RISK_LEVELS = {"low", "medium", "high"}
+VALID_SEVERITIES = {"info", "nit", "concern", "blocker"}
+SUMMARY_MAX_CHARS = 120
 
 
 def redact_text(text: str) -> str:
@@ -166,6 +168,10 @@ def cmd_validate(args: argparse.Namespace) -> int:
     if risk_level is not None and risk_level not in VALID_RISK_LEVELS:
         return fail_validate("riskLevel must be 'low', 'medium', or 'high'")
 
+    severity = data.get("severity")
+    if severity is not None and severity not in VALID_SEVERITIES:
+        return fail_validate("severity must be 'info', 'nit', 'concern', or 'blocker'")
+
     verdict: dict[str, Any] = {
         "decision": decision,
         "reason": redact_text(reason.strip())[: args.reason_max_chars],
@@ -174,6 +180,21 @@ def cmd_validate(args: argparse.Namespace) -> int:
         verdict["action"] = action
     if risk_level is not None:
         verdict["riskLevel"] = risk_level
+    if severity is not None:
+        verdict["severity"] = severity
+
+    note = data.get("note")
+    if note is not None:
+        if not isinstance(note, str) or not note.strip():
+            return fail_validate("note must be a non-empty string")
+        cleaned_note = redact_text(note.strip())[: args.reason_max_chars]
+        verdict["note"] = cleaned_note
+        sev_label = severity or "nit"
+        summary = f"[{sev_label}] {cleaned_note}"
+        verdict["advisorSummary"] = (
+            f"{summary[: SUMMARY_MAX_CHARS - 1]}…" if len(summary) > SUMMARY_MAX_CHARS else summary
+        )
+        verdict["sourceKind"] = "advisor"
 
     for list_field in ("followUpQuestions", "revisionInstructions"):
         if list_field in data and data[list_field] is not None:

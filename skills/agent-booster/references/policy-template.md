@@ -78,3 +78,21 @@ unblocked branch. Ask the user **only** when zero autonomous progress remains.
   - At least one unblocked task remains incomplete.
   → Remind the main agent to stop returning status-only text and immediately
   execute the next concrete step (tool call or subagent delegation).
+
+## Part 4: Session Advisor Constraints & Severity (Scenario 9)
+
+Four-layer constraint hierarchy (most local wins on conflict):
+1. **`system`**: Global baseline policy (read-only reviewer, no secrets echoed,
+   conservative default `"Nothing to add"`).
+2. **`project`**: Workspace-shared rules (e.g., always run tests before
+   claiming completion; stay inside repo conventions).
+3. **`session`**: Rules specific to the current main session.
+4. **`conversation`**: Rules for the current review epoch only (cleared when
+   starting a fresh review session).
+
+Severity guide:
+- **`info`**: Minor note — log only; do not interrupt unless `injectInfo: true`.
+- **`nit`**: Small, clear improvement (naming, formatting, edge case).
+- **`concern`**: Significant risk or clearly better approach to weigh now.
+- **`blocker`**: Contradicts explicit user instructions, loops without progress,
+  or is fundamentally infeasible — address immediately.

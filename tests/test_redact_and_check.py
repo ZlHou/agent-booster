@@ -114,6 +114,43 @@ class TestRedactAndCheck(unittest.TestCase):
         self.assertFalse(data["valid"])
         self.assertIn("fail-closed", data["error"])
 
+    def test_validate_advisor_note_and_severity(self) -> None:
+        verdict = json.dumps(
+            {
+                "decision": "deny",
+                "action": "revise",
+                "severity": "concern",
+                "note": "Please verify rollback before changing config with password=secretpass.",
+                "reason": "Missing rollback verification step.",
+                "riskLevel": "medium",
+            }
+        )
+        res = run_cli("validate", "--verdict", verdict)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertTrue(data["valid"])
+        v = data["verdict"]
+        self.assertEqual(v["severity"], "concern")
+        self.assertEqual(v["sourceKind"], "advisor")
+        self.assertNotIn("secretpass", v["note"])
+        self.assertIn("[REDACTED]", v["note"])
+        self.assertTrue(v["advisorSummary"].startswith("[concern] "))
+        self.assertLessEqual(len(v["advisorSummary"]), 120)
+
+    def test_validate_rejects_invalid_severity(self) -> None:
+        verdict = json.dumps(
+            {
+                "decision": "allow",
+                "severity": "critical",
+                "reason": "Unsupported severity level.",
+            }
+        )
+        res = run_cli("validate", "--verdict", verdict)
+        self.assertNotEqual(res.returncode, 0)
+        data = json.loads(res.stdout)
+        self.assertFalse(data["valid"])
+        self.assertIn("severity", data["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

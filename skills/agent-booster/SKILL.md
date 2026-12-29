@@ -10,17 +10,23 @@ description: >-
   all strictly human-required decisions, and escalates to the user only when
   zero autonomous progress remains. Also detects false-progress turns where the
   main agent claims to be working without any running background tasks, active
-  subagents, or follow-up calls, and automatically nudges it to continue. Use
-  when the user asks to review/audit actions or plans, drive a workflow
-  autonomously with an auto-review gate, or triage agent questions.
+  subagents, or follow-up calls, and automatically nudges it to continue.
+  Integrates Scenario 9 persistent session advisor mode (dsh-memory-evolve):
+  four-layer constraints (conversation > session > project > system),
+  four-level severity (info/nit/concern/blocker), self-review exclusion,
+  delta-only review, conservative default ("Nothing to add"), and direct QA
+  mode. Use when the user asks to review/audit actions or plans, drive a
+  workflow autonomously with an auto-review gate, attach a continuous session
+  advisor, or triage agent questions.
 ---
 
 # 自动评审推进器（Agent Booster）
 
 A read-only, fail-closed review workflow modeled after
-[PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review) and
-extended with a **multi-turn autonomous progression loop** so work keeps moving
-until a strictly human-required decision truly blocks all remaining progress.
+[PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review),
+extended with a **multi-turn autonomous progression loop**, and integrated with
+**Scenario 9 Session Advisor** from
+[piaobo123/dsh-memory-evolve](https://github.com/piaobo123/dsh-memory-evolve).
 
 ## Modes
 
@@ -31,8 +37,12 @@ until a strictly human-required decision truly blocks all remaining progress.
   `deny`, or `never` decision.
 - **progression** (multi-turn loop): Monitor questions, proposals, and optional
   choices emitted by the main session agent; probe with follow-up questions;
-  approve or send back for revision; and defer strictly human-required items
-  into a consolidated queue until no unblocked work remains.
+  approve or send back for revision; nudge idle claims; and defer strictly
+  human-required items into a consolidated queue until no unblocked work remains.
+- **advisor** (Scenario 9 — persistent session advisor): Continuously observe
+  the session's visible conversation across turns with self-review exclusion,
+  delta-only updates, four-layer constraints, four-level severity, and a
+  separate user-facing QA channel.
 
 ## Core Principle: Advance First, Batch Human Decisions Last
 
@@ -159,12 +169,49 @@ summary containing:
 3. **Hard-blocked / failed items** — any `never` / circuit-breaker / stall items,
    with redacted reason.
 
+## Scenario 9: Persistent Session Advisor Protocol
+
+Integrated from [piaobo123/dsh-memory-evolve](https://github.com/piaobo123/dsh-memory-evolve)
+(`lib/advisor/`):
+
+1. **Visible-surface observation & self-review exclusion**: Observe the main
+   session's user messages and agent response text (optionally excluding noisy
+   internal tool traces when running pure dialogue review). **Always** exclude
+   messages tagged with `source.kind === "advisor"` from review input so the
+   reviewer never recursively critiques its own previous notes.
+2. **Delta-only review (`### Session update`)**: Each round reviews only what
+   changed since the last review. Earlier turns provide background only; do not
+   repeat old advice.
+3. **Four-layer constraint hierarchy** (most local wins on conflict):
+   `conversation` (current review epoch, cleared on new review session) >
+   `session` (current main session) > `project` (workspace) > `system` (global
+   default).
+4. **Four-level severity & conservative default**:
+   - **`info`**: optional tip — record-only by default (do not interrupt main
+     session unless `advisor.injectInfo: true`).
+   - **`nit`**: clear small improvement worth addressing in passing.
+   - **`concern`**: meaningful risk or clearly better direction to weigh now.
+   - **`blocker`**: contradicts explicit user instructions, spinning in circles,
+     or infeasible — handle immediately.
+   - **Conservative default**: When nothing concrete and actionable needs
+     attention, return `note: "Nothing to add"` with `severity: "info"`.
+5. **Dual output channels (Steer vs. QA)**:
+   - **Steer note**: Concise, direct, imperative guidance injected into the main
+     agent's next step (with `source.kind: "advisor"` and `[severity]` summary
+     visible to the user for full transparency). **Never** use a steer note to
+     bypass `never` rules or fabricate human approval for `defer_human` items.
+   - **Direct QA mode (`### User question`)**: When the user directly asks the
+     advisor a question, answer in plain prose (no JSON frame), shown **only**
+     to the user and never injected into the main session.
+
 ## Structured Verdict Contract
 
 ```json
 {
   "decision": "allow" | "deny",
   "action": "allow" | "revise" | "ask_followup" | "nudge_continue" | "defer_human" | "deny",
+  "severity": "info" | "nit" | "concern" | "blocker",
+  "note": "<optional advisor steer note, or 'Nothing to add'>",
   "reason": "<one or two concise sentences>",
   "riskLevel": "low" | "medium" | "high",
   "followUpQuestions": ["<optional targeted question>"],
@@ -185,6 +232,7 @@ summary containing:
   other actions so fail-closed consumers never auto-execute non-approved steps).
 - `action` drives the multi-turn progression loop (`ask_followup`, `revise`,
   `nudge_continue`, `defer_human`).
+- `severity` and `note` power the Scenario 9 persistent session advisor channel.
 
 ## Failure, Fallback & One-Shot Override
 
@@ -198,8 +246,8 @@ summary containing:
 
 For each reviewed turn/action, keep a compact trace:
 - `round`, `toolName` / `topic`, matched rule (if any)
-- `decision`, `action`, `riskLevel`, `reason` (redacted)
-- `reviewerPath` (`inline` / `subagent` / `rule`)
+- `decision`, `action`, `severity`, `riskLevel`, `reason` (redacted)
+- `reviewerPath` (`inline` / `subagent` / `advisor` / `rule`)
 
 ## Security Boundaries (Do Not Overclaim)
 

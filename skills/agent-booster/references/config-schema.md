@@ -62,6 +62,20 @@ idleClaimDetection:
   requireNoFollowUpTurn: true      # trigger only when no tool call or continuation is queued
   maxConsecutiveNudges: 3          # escalate to user if main agent stalls repeatedly
 
+advisor:                           # Scenario 9 (dsh-memory-evolve)
+  enabled: true
+  visibleSurfaceOnly: true         # observe user + agent reply text for dialogue review
+  excludeAdvisorSource: true       # filter source.kind === "advisor" (no self-review)
+  deltaOnly: true                  # review only "### Session update" since last round
+  injectInfo: false                # info severity is record-only by default
+  summaryMaxChars: 120             # user-facing folded notice summary cap
+  conservativeDefault: "Nothing to add"
+  constraintLayers:                # most local wins on conflict
+    - system
+    - project
+    - session
+    - conversation
+
 riskPolicy:
   maxAutoAllow: medium        # low | medium | high
   onHighRisk: defer_human     # defer_human | reject
@@ -100,10 +114,16 @@ circuitBreaker:
       "type": "string",
       "enum": ["allow", "revise", "ask_followup", "nudge_continue", "defer_human", "deny"]
     },
+    "severity": {
+      "type": "string",
+      "enum": ["info", "nit", "concern", "blocker"]
+    },
+    "note": { "type": "string" },
     "reason": { "type": "string", "minLength": 1 },
     "riskLevel": { "type": "string", "enum": ["low", "medium", "high"] },
     "followUpQuestions": { "type": "array", "items": { "type": "string" } },
     "revisionInstructions": { "type": "array", "items": { "type": "string" } },
+    "nudgeMessage": { "type": "string" },
     "humanDecision": {
       "type": "object",
       "properties": {

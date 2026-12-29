@@ -15,6 +15,7 @@
   - 对可选项/可逆决策：通过则 `allow` 继续，不通过则 `ask_followup` 追问或 `revise` 要求修改并重审；
   - 对**必须人工裁决**的事项：写入延迟队列（`defer_human`），继续推进其余独立分支，直到零自主推进空间时才一次性汇总请用户拍板。
 - **假进度 / 空转检测与自动催办（`nudge_continue`）**：当主会话仅回复“正在处理”等状态文本且没有任何后台任务、活跃子代理或后续工具调用时，自动触发催办，禁止空转并指明下一步具体动作。
+- **场景九：持续旁听会话评审（`advisor`）**：集成自 [piaobo123/dsh-memory-evolve](https://github.com/piaobo123/dsh-memory-evolve)，支持四层约束（`conversation > session > project > system`）、四级严重度（`info`/`nit`/`concern`/`blocker`）、`source.kind: "advisor"` 自评审排除、增量评审（`### Session update`）、保守默认（`Nothing to add`）及独立用户问答（QA）通道。
 - **失败关闭兼容**：所有非 `allow` 动作一律配对 `decision: "deny"`，支持超时/异常回退与连续拒绝/催办熔断。
 
 ## 多 Harness 兼容

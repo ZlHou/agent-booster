@@ -15,6 +15,7 @@ A read-only, fail-closed safety and autonomous progression reviewer plugin & cro
   - Auto-decidable items: `allow` when safe and verified; `ask_followup` or `revise` when evidence is incomplete or changes are needed.
   - Strictly human-required items: queued via `defer_human` while other unblocked work continues; escalated in one consolidated packet only when zero autonomous progress remains.
 - **False-progress / idle-claim detection (`nudge_continue`)**: Detects status-only replies with zero running background tasks, zero active subagents, and zero follow-up calls, automatically nudging the main agent to execute the next concrete step.
+- **Scenario 9 persistent session advisor (`advisor`)**: Integrated from [piaobo123/dsh-memory-evolve](https://github.com/piaobo123/dsh-memory-evolve), adding four-layer constraints (`conversation > session > project > system`), four-level severity (`info`/`nit`/`concern`/`blocker`), `source.kind: "advisor"` self-review exclusion, delta-only review (`### Session update`), conservative default (`Nothing to add`), and a direct user-only QA channel.
 - **Fail-closed by design**: Every non-`allow` action pairs with `decision: "deny"`, with configurable timeouts, circuit breakers, and stall caps.
 
 ## Multi-Harness Compatibility
