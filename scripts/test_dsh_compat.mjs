@@ -147,7 +147,12 @@ async function testVersion(version, tgzPath, repoRoot, keep) {
 		}
 
 		const dshBin = join(dshPrefix, "node_modules", ".bin", "dsh");
-		const env = { ...process.env, DSH_HOME: dshHome };
+		const env = {
+			...process.env,
+			DSH_HOME: dshHome,
+			// Required for pnpm 9+ when DSH profile directories contain pnpm-workspace.yaml.
+			npm_config_ignore_workspace_root_check: "true",
+		};
 
 		const add = spawnSync(dshBin, ["plugin", "--profile", "compat", "add", tgzPath], {
 			encoding: "utf8",

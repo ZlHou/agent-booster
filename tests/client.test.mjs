@@ -37,18 +37,44 @@ const clientExports = loadedModule.factory((id) => {
 });
 
 assert.equal(Object.prototype.toString.call(clientExports.inject), "[object Array]", "inject must be an array");
-assert.equal(clientExports.inject.length, 0, "inject must be an empty array");
+assert.equal(clientExports.inject.length, 1, "inject must declare ['slots']");
+assert.equal(clientExports.inject[0], "slots", "inject[0] must be 'slots'");
 assert.equal(typeof clientExports.apply, "function", "apply must be exported");
 assert.equal(typeof clientExports.AgentBoosterSettingsPage, "function", "settings component must be exported");
 
-// Verify multi-version slot registration (settings.section, settings.plugins.tab, settings.plugin.item).
+// 1. Verify DSH 0.4.x contract: slots.inject(name, cb) -> slots.register({ name, id, ... }, comp)
+const injectedSlots = [];
 const registered = [];
-const mockCtx = {
+const modernCtx = {
+	slots: {
+		inject(slotName, callback) {
+			injectedSlots.push(slotName);
+			return callback();
+		},
+		register(descriptor, component) {
+			registered.push({ name: descriptor.name, id: descriptor.id, component });
+			return () => {};
+		},
+	},
+	get() {
+		return null;
+	},
+};
+
+const disposeModern = clientExports.apply(modernCtx);
+assert.equal(injectedSlots.join(","), "settings.section,plugins.item");
+assert.equal(registered.map((r) => r.name).join(","), "settings.section,plugins.item");
+assert.equal(typeof disposeModern, "function", "apply must return a disposer");
+disposeModern();
+
+// 2. Verify older hosts without slots.inject fall back to direct register().
+const fallbackRegistered = [];
+const legacyCtx = {
 	get(name) {
 		if (name === "slots") {
 			return {
 				register(descriptor, component) {
-					registered.push({ name: descriptor.name, id: descriptor.id, component });
+					fallbackRegistered.push({ name: descriptor.name, id: descriptor.id, component });
 					return () => {};
 				},
 			};
@@ -56,34 +82,31 @@ const mockCtx = {
 		return null;
 	},
 };
+const disposeLegacy = clientExports.apply(legacyCtx);
+assert.equal(fallbackRegistered.map((r) => r.name).join(","), "settings.section,plugins.item");
+disposeLegacy();
 
-const dispose = clientExports.apply(mockCtx);
-assert.deepEqual(
-	registered.map((r) => r.name),
-	["settings.section", "settings.plugins.tab", "settings.plugin.item"],
-);
-assert.equal(typeof dispose, "function", "apply must return a disposer");
-dispose();
-
-// Verify graceful no-op on hosts where slots is absent or throws.
+// 3. Verify graceful no-op when slots.register throws.
 const throwingCtx = {
-	get(name) {
-		if (name === "slots") {
-			return {
-				register() {
-					throw new Error("slot not supported");
-				},
-			};
-		}
+	slots: {
+		register() {
+			throw new Error("slot not supported");
+		},
+	},
+	get() {
 		return null;
 	},
 };
-const dispose2 = clientExports.apply(throwingCtx);
-assert.equal(typeof dispose2, "function");
-dispose2();
+const disposeThrow = clientExports.apply(throwingCtx);
+assert.equal(typeof disposeThrow, "function");
+disposeThrow();
 
-// Verify rendered tree doesn't crash without backend.
+// 4. Verify plugins.item summary view & full view render cleanly.
+const summary = clientExports.AgentBoosterSettingsPage({ view: "summary", api: null });
+assert.equal(typeof summary, "string");
+assert.ok(summary.includes("自动评审推进器"));
+
 const tree = clientExports.AgentBoosterSettingsPage({ api: null });
 assert.ok(tree && tree.type === "div");
 
-console.log("PASS: lib/client.js __ModuleLoader__ contract and multi-version slot tests succeeded.");
+console.log("PASS: lib/client.js __ModuleLoader__, inject=['slots'], slots.inject, and settings/plugins slot tests succeeded.");
