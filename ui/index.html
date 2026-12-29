@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Booster 管理台</title>
+  <style>
+    :root {
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #656d76;
+      --accent: #0969da;
+      --accent-soft: #ddf4ff;
+      --ok: #1a7f37;
+      --ok-soft: #dafbe1;
+      --warn: #9a6700;
+      --warn-soft: #fff8c5;
+      --danger: #cf222e;
+      --danger-soft: #ffebe9;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    .meta { font-size: 12px; color: var(--muted); }
+    main {
+      max-width: 1120px;
+      margin: 20px auto;
+      padding: 0 16px 40px;
+      display: grid;
+      gap: 16px;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .hidden { display: none; }
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    .mode-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      cursor: pointer;
+      background: var(--card);
+      text-align: left;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .mode-card:hover { border-color: var(--accent); }
+    .mode-card.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .mode-card h3 { margin: 0 0 4px; font-size: 15px; }
+    .mode-card p { margin: 0; font-size: 13px; color: var(--muted); }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .stat {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--bg);
+    }
+    .stat .label { font-size: 12px; color: var(--muted); }
+    .stat .value { font-size: 20px; font-weight: 600; }
+    .layer-box { margin-bottom: 14px; }
+    .layer-box label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 78px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      resize: vertical;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    input[type="search"], select {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      font-size: 13px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border: 1px solid var(--danger);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .queue-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      margin-right: 6px;
+    }
+    .b-allow { background: var(--ok-soft); color: var(--ok); }
+    .b-deny { background: var(--danger-soft); color: var(--danger); }
+    .b-warn { background: var(--warn-soft); color: var(--warn); }
+    .b-info { background: var(--accent-soft); color: var(--accent); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 6px;
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: #1f2328;
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+    .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Agent Booster 管理台</h1>
+      <div class="meta" id="state-dir">正在读取本地状态…</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span class="badge b-info" id="active-mode-badge">mode: -</span>
+      <button class="secondary" id="refresh-btn">刷新</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="mode">模式切换</button>
+      <button class="tab-btn" data-tab="constraints">四层约束</button>
+      <button class="tab-btn" data-tab="queue">延迟人工裁决队列</button>
+      <button class="tab-btn" data-tab="audit">JSONL 审计日志</button>
+    </div>
+
+    <section class="card" id="tab-mode">
+      <div class="mode-grid" id="mode-grid"></div>
+      <p class="meta" style="margin-top:12px;">
+        说明：切换通过临时文件 + <code>fsync</code> + 原子替换写入 <code>.agent-booster/config.json</code>，与 Agent Booster v1.2.0 CLI <code>set-mode</code> 完全互通。
+      </p>
+    </section>
+
+    <section class="card hidden" id="tab-constraints">
+      <p class="meta" style="margin-top:0;">
+        优先级从高到低：<code>conversation</code> &gt; <code>session</code> &gt; <code>project</code> &gt; <code>system</code>。每行一条规则，保存时自动对常见凭据做脱敏。
+      </p>
+      <div id="constraints-form"></div>
+      <button class="primary" id="save-constraints-btn">保存四层约束</button>
+    </section>
+
+    <section class="card hidden" id="tab-queue">
+      <div id="queue-list"></div>
+    </section>
+
+    <section class="card hidden" id="tab-audit">
+      <div class="stats" id="audit-stats"></div>
+      <div class="toolbar">
+        <select id="filter-decision">
+          <option value="all">全部裁决</option>
+          <option value="allow">allow</option>
+          <option value="deny">deny</option>
+        </select>
+        <select id="filter-severity">
+          <option value="all">全部严重度</option>
+          <option value="info">info</option>
+          <option value="nit">nit</option>
+          <option value="concern">concern</option>
+          <option value="blocker">blocker</option>
+        </select>
+        <input type="search" id="filter-query" placeholder="搜索工具名、摘要或模式…" />
+        <button class="secondary" id="apply-filter-btn">筛选</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>裁决 / 动作</th>
+              <th>严重度</th>
+              <th>工具 / 模式</th>
+              <th>脱敏摘要（≤240 字符）</th>
+            </tr>
+          </thead>
+          <tbody id="audit-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const MODE_META = [
+      { id: "approval", title: "approval（默认）", desc: "对越过风险边界的工具调用、命令或方案执行 allow / deny / 升级裁决。" },
+      { id: "supervision", title: "supervision（只否决）", desc: "仅可否决预执行复核，绝不放宽既有 ask / deny / never 规则。" },
+      { id: "progression", title: "progression（自主推进）", desc: "多轮追问/修订闭环、空转催办，并将必须人工裁决项写入延迟队列汇总。" },
+      { id: "advisor", title: "advisor（持续会话评审）", desc: "旁听可见对话，支持四层约束、四级严重度、自评审排除与增量评审。" },
+    ];
+    const LAYER_META = [
+      { id: "conversation", label: "conversation（当前评审周期，最高优先级）" },
+      { id: "session", label: "session（当前主会话）" },
+      { id: "project", label: "project（当前项目/工作区）" },
+      { id: "system", label: "system（全局默认基线）" },
+    ];
+
+    const state = { snapshot: null };
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      }[c]));
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "请求失败");
+      return data;
+    }
+
+    async function loadSnapshot() {
+      const params = new URLSearchParams({
+        decision: document.getElementById("filter-decision").value,
+        severity: document.getElementById("filter-severity").value,
+        query: document.getElementById("filter-query").value,
+        limit: "100",
+      });
+      const data = await api(`/api/snapshot?${params.toString()}`);
+      state.snapshot = data;
+      renderAll();
+    }
+
+    function renderAll() {
+      const snap = state.snapshot;
+      if (!snap) return;
+      document.getElementById("state-dir").textContent = `状态目录：${snap.stateDir}`;
+      document.getElementById("active-mode-badge").textContent = `mode: ${snap.config.mode}`;
+
+      const modeGrid = document.getElementById("mode-grid");
+      modeGrid.innerHTML = MODE_META.map((m) => `
+        <button class="mode-card ${snap.config.mode === m.id ? "active" : ""}" data-mode="${m.id}">
+          <h3>${escapeHtml(m.title)}</h3>
+          <p>${escapeHtml(m.desc)}</p>
+        </button>
+      `).join("");
+      modeGrid.querySelectorAll("[data-mode]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api("/api/mode", { method: "POST", body: JSON.stringify({ mode: btn.dataset.mode }) });
+            showToast(`已切换为 ${btn.dataset.mode} 模式`);
+            await loadSnapshot();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+
+      const form = document.getElementById("constraints-form");
+      form.innerHTML = LAYER_META.map((l) => `
+        <div class="layer-box">
+          <label><span>${escapeHtml(l.label)}</span></label>
+          <textarea data-layer="${l.id}" placeholder="每行一条约束规则…">${escapeHtml((snap.constraints.layers[l.id] || []).join("\n"))}</textarea>
+        </div>
+      `).join("");
+
+      const queueList = document.getElementById("queue-list");
+      const items = snap.queue.items || [];
+      if (!items.length) {
+        queueList.innerHTML = '<div class="empty">当前没有延迟人工裁决项。</div>';
+      } else {
+        queueList.innerHTML = items.map((item) => {
+          const statusCls = item.status === "approved" ? "b-allow" : item.status === "rejected" ? "b-deny" : "b-warn";
+          return `
+            <div class="queue-item">
+              <div style="margin-bottom:6px;">
+                <span class="badge ${statusCls}">${escapeHtml(item.status)}</span>
+                <span class="badge b-info">${escapeHtml(item.riskLevel)}</span>
+                <strong>${escapeHtml(item.id)}</strong>
+              </div>
+              <div style="margin-bottom:4px;">${escapeHtml(item.question)}</div>
+              <div class="meta" style="margin-bottom:8px;">阻塞项：${escapeHtml(item.blocks || "未标注")}${item.recommendation ? ` ｜ 建议：${escapeHtml(item.recommendation)}` : ""}</div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                ${(item.options || []).map((opt) => `
+                  <button class="secondary" data-resolve-id="${escapeHtml(item.id)}" data-status="approved" data-opt="${escapeHtml(opt)}">采用：${escapeHtml(opt)}</button>
+                `).join("")}
+                <button class="danger" data-resolve-id="${escapeHtml(item.id)}" data-status="rejected">拒绝</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+        queueList.querySelectorAll("[data-resolve-id]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            try {
+              await api(`/api/queue/${encodeURIComponent(btn.dataset.resolveId)}/resolve`, {
+                method: "POST",
+                body: JSON.stringify({ status: btn.dataset.status, chosenOption: btn.dataset.opt || null }),
+              });
+              showToast(`已处理裁决项 ${btn.dataset.resolveId}`);
+              await loadSnapshot();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        });
+      }
+
+      const audit = snap.audit;
+      document.getElementById("audit-stats").innerHTML = `
+        <div class="stat"><div class="label">总记录</div><div class="value">${audit.total}</div></div>
+        <div class="stat"><div class="label">allow</div><div class="value" style="color:var(--ok)">${audit.counts.decisions.allow || 0}</div></div>
+        <div class="stat"><div class="label">deny</div><div class="value" style="color:var(--danger)">${audit.counts.decisions.deny || 0}</div></div>
+        <div class="stat"><div class="label">异常行</div><div class="value">${audit.malformedLines}</div></div>
+      `;
+
+      const tbody = document.getElementById("audit-tbody");
+      if (!audit.entries.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">暂无匹配的审计记录。</td></tr>';
+      } else {
+        tbody.innerHTML = audit.entries.map((r) => `
+          <tr>
+            <td class="meta">${escapeHtml(r.timestamp || "-")}</td>
+            <td><span class="badge ${r.decision === "allow" ? "b-allow" : "b-deny"}">${escapeHtml(r.decision)}</span><br/><span class="meta">${escapeHtml(r.action || "-")}</span></td>
+            <td>${r.severity ? `<span class="badge b-warn">${escapeHtml(r.severity)}</span>` : "-"}</td>
+            <td>${escapeHtml(r.toolName || "-")}<br/><span class="meta">${escapeHtml(r.mode || "-")}</span></td>
+            <td>${escapeHtml(r.guardianSummary || r.advisorSummary || "")}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["mode", "constraints", "queue", "audit"].forEach((name) => {
+          document.getElementById(`tab-${name}`).classList.toggle("hidden", name !== target);
+        });
+      });
+    });
+
+    document.getElementById("save-constraints-btn").addEventListener("click", async () => {
+      const layers = {};
+      document.querySelectorAll("[data-layer]").forEach((ta) => {
+        layers[ta.dataset.layer] = ta.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      });
+      try {
+        await api("/api/constraints", { method: "POST", body: JSON.stringify({ layers }) });
+        showToast("已保存四层约束");
+        await loadSnapshot();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById("refresh-btn").addEventListener("click", () => loadSnapshot().catch((e) => showToast(e.message)));
+    document.getElementById("apply-filter-btn").addEventListener("click", () => loadSnapshot().catch((e) => showToast(e.message)));
+
+    loadSnapshot().catch((e) => showToast(e.message));
+  </script>
+</body>
+</html>
