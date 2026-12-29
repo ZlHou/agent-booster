@@ -1,0 +1,75 @@
+{
+  "name": "agent-booster",
+  "version": "1.0.0",
+  "description": "自动评审推进器（Agent Booster）：只读、失败关闭的多轮安全评审与自主推进插件及跨平台 Agent Skill，兼容 DSH、OpenClaw、Claude Code、Codex、Antigravity (agy) 与 OpenCode。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "scripts": {
+    "build": "node scripts/build_skill_bundle.mjs",
+    "check:bundle": "node scripts/build_skill_bundle.mjs --check",
+    "test": "python3 -m unittest discover -s tests -v",
+    "test:dsh": "node scripts/test_dsh_compat.mjs"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./openclaw": "./lib/openclaw.js",
+    "./openclaw.plugin.json": "./openclaw.plugin.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/openclaw.js",
+    "lib/skill-content.js",
+    "cordis.patch.yml",
+    "openclaw.plugin.json",
+    "skills",
+    ".claude-plugin",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "openclaw": {
+    "extensions": [
+      "./lib/openclaw.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.3.24-beta.2",
+      "minGatewayVersion": "2026.3.24-beta.2"
+    },
+    "build": {
+      "openclawVersion": "2026.12.22"
+    }
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "openclaw",
+    "openclaw-plugin",
+    "claude-code",
+    "codex",
+    "opencode",
+    "antigravity",
+    "auto-review",
+    "agent-booster",
+    "safety-review",
+    "agent-skill"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZlHou/agent-booster.git"
+  },
+  "homepage": "https://github.com/ZlHou/agent-booster#readme",
+  "bugs": {
+    "url": "https://github.com/ZlHou/agent-booster/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
