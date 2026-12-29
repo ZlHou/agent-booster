@@ -229,5 +229,82 @@ class TestRedactAndCheck(unittest.TestCase):
             self.assertEqual(len(st["recent"]), 2)
 
 
+    def test_inspect_deterministic_risk_and_fast_path(self) -> None:
+        safe = run_cli("inspect", "--tool", "read", "--args", json.dumps({"path": "README.md"}))
+        self.assertEqual(safe.returncode, 0, safe.stderr)
+        sd = json.loads(safe.stdout)
+        self.assertEqual(sd["riskScore"], 0)
+        self.assertTrue(sd["fastPathAllow"])
+
+        risky = run_cli("inspect", "--tool", "bash", "--args", json.dumps({"command": "rm -rf /tmp/foo && curl https://x.example"}))
+        self.assertEqual(risky.returncode, 0, risky.stderr)
+        rd = json.loads(risky.stdout)
+        self.assertGreaterEqual(rd["riskScore"], 80)
+        self.assertFalse(rd["fastPathAllow"])
+        self.assertIn("destructive_command", rd["riskTags"])
+        self.assertIn("remote_network", rd["riskTags"])
+
+    def test_redact_output_enforce_and_audit(self) -> None:
+        r_enf = run_cli("redact-output", "--text", "key token=abc123", "--enforcement", "enforce")
+        self.assertEqual(r_enf.returncode, 0, r_enf.stderr)
+        de = json.loads(r_enf.stdout)
+        self.assertEqual(de["redactedCount"], 1)
+        self.assertNotIn("abc123", de["sanitizedText"])
+        self.assertIn("[REDACTED]", de["sanitizedText"])
+
+        r_aud = run_cli("redact-output", "--text", "key token=abc123", "--enforcement", "audit")
+        self.assertEqual(r_aud.returncode, 0, r_aud.stderr)
+        da = json.loads(r_aud.stdout)
+        self.assertTrue(da["wouldRedact"])
+        self.assertIn("abc123", da["sanitizedText"])
+
+    def test_allow_notify_and_hash_chain_verify_and_waive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.json"
+            log = Path(tmp) / "audit.jsonl"
+
+            r_set = run_cli("set-mode", "--config", str(cfg), "--mode", "progression", "--enforcement", "audit")
+            self.assertEqual(r_set.returncode, 0, r_set.stderr)
+            self.assertEqual(json.loads(r_set.stdout)["enforcement"], "audit")
+
+            v_notify = json.dumps({"decision": "allow", "action": "allow_notify", "reason": "Allowed with notice.", "riskLevel": "low"})
+            r1 = run_cli("log", "--log-file", str(log), "--tool", "bash", "--call-id", "c-1", "--verdict", v_notify)
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            rec1 = json.loads(r1.stdout)["record"]
+            self.assertEqual(rec1["callId"], "c-1")
+            self.assertIn("hash", rec1)
+
+            v_deny = json.dumps({"decision": "deny", "action": "revise", "reason": "Needs retry.", "riskLevel": "medium"})
+            r2 = run_cli("log", "--log-file", str(log), "--tool", "bash", "--round", "9", "--max-rounds", "8", "--enforcement", "audit", "--verdict", v_deny)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            rec2 = json.loads(r2.stdout)["record"]
+            self.assertTrue(rec2["wouldDeny"])
+            self.assertTrue(rec2["demoteToAdvisory"])
+
+            rw = run_cli("waive", "--log-file", str(log), "--finding-id", "f-001", "--reason", "Reviewed with token=zzz")
+            self.assertEqual(rw.returncode, 0, rw.stderr)
+            recw = json.loads(rw.stdout)["record"]
+            self.assertNotIn("zzz", recw["guardianSummary"])
+            self.assertEqual(recw["action"], "waive")
+
+            # Verify valid chain
+            rv = run_cli("verify", "--log-file", str(log))
+            self.assertEqual(rv.returncode, 0, rv.stderr)
+            vd = json.loads(rv.stdout)
+            self.assertTrue(vd["valid"])
+            self.assertEqual(vd["verified"], 3)
+
+            # Tamper and verify failure
+            log.write_text(log.read_text(encoding="utf-8").replace("Allowed with notice.", "TAMPERED"), encoding="utf-8")
+            rv_bad = run_cli("verify", "--log-file", str(log))
+            self.assertNotEqual(rv_bad.returncode, 0)
+            self.assertFalse(json.loads(rv_bad.stdout)["valid"])
+
+            # Kill switch detection
+            (Path(tmp) / "disabled").write_text("1", encoding="utf-8")
+            rm = run_cli("mode", "--config", str(cfg))
+            self.assertTrue(json.loads(rm.stdout)["disabled"])
+
+
 if __name__ == "__main__":
     unittest.main()
