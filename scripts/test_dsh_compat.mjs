@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_VERSIONS = [
 	"0.2.3-alpha.4",
@@ -191,7 +191,7 @@ async function testVersion(version, tgzPath, repoRoot, keep) {
 
 async function main() {
 	const opts = parseArgs(process.argv.slice(2));
-	const repoRoot = resolve(import.meta.dirname, "..");
+	const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 	const versions = opts.all ? getAllDshVersions() : (opts.versions ?? DEFAULT_VERSIONS);
 	const tmpPackDir = opts.tgz ? null : mkdtempSync(join(tmpdir(), "ab-pack-"));
 	const tgzPath = opts.tgz ?? packTarball(repoRoot, tmpPackDir);

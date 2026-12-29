@@ -6,7 +6,7 @@
   中文 | <a href="README.en.md">English</a>
 </p>
 
-<h1 align="center">自动评审推进器（Agent Booster v1.3.0）</h1>
+<h1 align="center">自动评审推进器（Agent Booster v1.4.0）</h1>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-booster-review"><img src="https://img.shields.io/npm/v/agent-booster-review?style=flat-square&color=0969da" alt="npm version" height="20" /></a>
@@ -31,8 +31,8 @@
 | **许可证（License）** | [MIT](LICENSE) |
 | **安全与依赖** | **0 运行时依赖**、无安装期构建脚本、无压缩/混淆代码、npm 发布启用 **OIDC + Provenance** |
 | **权限边界（Permissions）** | - 技能注册路径：仅注册静态技能说明，**无网络请求、无子进程调用、无环境变量读取**<br>- 可选本地状态与管理台（`lib/store.js` / `bin/preview-server.mjs` / `redact_and_check.py`）：仅读写 `.agent-booster/`（或用户显式指定路径）下的 `config.json`、`constraints.json`、`queue.json`、`audit.jsonl`，预览服务仅绑定 `127.0.0.1` |
-| **管理台（Management UI）** | 内置 `ui/index.html` + `lib/ui-client.js` + `bin/preview-server.mjs`，支持模式切换、四层约束编辑、延迟人工裁决队列与 JSONL 审计日志查看 |
-| **兼容性说明（Compatibility）** | - DSH：原生 `cordis.patch.yml`、`lib/index.js`（`ctx.skills.registerProvider` / `register` 回退 + 可选 `agentBoosterUi` 服务）与 `lib/ui-client.js`（`ctx.get` 插槽骨架）<br>- OpenClaw：原生 `openclaw.plugin.json` 与 `lib/openclaw.js`（`skills: ["./skills"]`）<br>- 辅助脚本与管理台：兼容 Windows / Linux / macOS，纯标准库 Python / Node 18+ |
+| **管理台（Management UI）** | 内置 `lib/client.js`（DSH Web Client 插件）+ `ui/index.html` + `bin/preview-server.mjs`，支持模式切换、四层约束编辑、延迟人工裁决队列与 JSONL 审计日志查看 |
+| **兼容性说明（Compatibility）** | - DSH：原生 `cordis.patch.yml` + `dsh.client`、`lib/index.js`（`ctx.skills.registerProvider` / `register` 回退 + 可选 `agentBoosterUi` 与 HTTP `/api/agent-booster/*` 路由）及 `lib/client.js`（`window.__ModuleLoader__` 自动适配 `settings.section` / `settings.plugins.tab` / `settings.plugin.item`）<br>- OpenClaw：原生 `openclaw.plugin.json` 与 `lib/openclaw.js`（`skills: ["./skills"]`）<br>- 辅助脚本与管理台：兼容 Windows / Linux / macOS，纯标准库 Python / Node 18+ |
 
 ## 安装方式
 
@@ -57,7 +57,7 @@ openclaw plugins install npm:agent-booster-review
 npm install agent-booster-review
 ```
 
-## 内建管理台（v1.3.0 新增）
+## 内建管理台（v1.4.0：DSH 0.2.x–0.4.x 多版本兼容）
 
 直接运行以下命令即可在本机打开管理台（仅监听 `127.0.0.1`，不对外网开放）：
 
@@ -73,7 +73,7 @@ npm run ui:preview
 - **延迟人工裁决队列**：查看阻塞项、采纳推荐选项或拒绝。
 - **JSONL 审计日志查看**：展示 `allow`/`deny`/异常行统计卡片，支持按裁决、严重度、关键字筛选与脱敏摘要预览。
 
-> DSH Web 宿主集成入口位于 `lib/index.js`（注册 `agentBoosterUi` 服务）与 `lib/ui-client.js`（通过 `ctx.get` 挂载设置页插槽，不锁定 `@deepseek-ai/*` 版本）。
+> DSH Web 宿主集成入口位于 `lib/index.js`（保留 `inject = ["skills"]` 兼容 headless/旧版，可选挂载 `agentBoosterUi` 服务与 `/api/agent-booster/*` 路由）与 `lib/client.js`（基于 `window.__ModuleLoader__` 与纯 `react.createElement`，自动兼容 DSH `0.2.x`–`0.4.x` 的 `settings.section`、`settings.plugins.tab` 与 `settings.plugin.item` 插槽，零运行时依赖）。
 
 ## 核心模式与能力
 
@@ -117,7 +117,7 @@ python3 skills/agent-booster/scripts/redact_and_check.py status \
 ```bash
 npm run check:bundle   # 校验 lib/skill-content.js 与 SKILL.md 同步
 npm test               # Python 辅助脚本单元测试
-npm run test:ui        # Node 本地状态层单元测试
+npm run test:ui        # Node 本地状态层与 DSH Web Client 契约测试
 ```
 
 ## License

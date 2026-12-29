@@ -6,7 +6,7 @@
   <a href="README.md">中文</a> | English
 </p>
 
-<h1 align="center">Agent Booster (v1.3.0)</h1>
+<h1 align="center">Agent Booster (v1.4.0)</h1>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-booster-review"><img src="https://img.shields.io/npm/v/agent-booster-review?style=flat-square&color=0969da" alt="npm version" height="20" /></a>
@@ -31,10 +31,10 @@ A read-only, fail-closed, multi-turn **safety and autonomous progression reviewe
 | **License** | [MIT](LICENSE) |
 | **Security & dependencies** | **Zero runtime dependencies**, no install-time build scripts, unminified readable code, npm releases published with **OIDC + Provenance** |
 | **Permissions** | - Skill registration: static instructions only; **no outbound network requests, no subprocesses, no environment variable reads**<br>- Optional local state & management UI (`lib/store.js` / `bin/preview-server.mjs` / `redact_and_check.py`): reads/writes `.agent-booster/` (`config.json`, `constraints.json`, `queue.json`, `audit.jsonl`) only; preview server binds exclusively to `127.0.0.1` |
-| **Management UI** | Includes `ui/index.html`, `lib/ui-client.js`, and `bin/preview-server.mjs` for mode switching, 4-layer constraint editing, deferred human queue, and JSONL audit log viewing |
-| **Compatibility notes** | - DSH: native `cordis.patch.yml`, `lib/index.js` (`ctx.skills.registerProvider` / `register` fallback + optional `agentBoosterUi` service), and `lib/ui-client.js` (`ctx.get` slot skeleton)<br>- OpenClaw: native `openclaw.plugin.json` manifest + `lib/openclaw.js` (`skills: ["./skills"]`)<br>- Helpers & UI: Windows / Linux / macOS, stdlib-only Python / Node 18+ |
+| **Management UI** | Includes `lib/client.js` (DSH Web Client bundle), `ui/index.html`, and `bin/preview-server.mjs` for mode switching, 4-layer constraint editing, deferred human queue, and JSONL audit log viewing |
+| **Compatibility notes** | - DSH: native `cordis.patch.yml` + `dsh.client`, `lib/index.js` (`ctx.skills.registerProvider` / `register` fallback + optional `agentBoosterUi` service & `/api/agent-booster/*` routes), and `lib/client.js` (`window.__ModuleLoader__` multi-version slots: `settings.section`, `settings.plugins.tab`, `settings.plugin.item`)<br>- OpenClaw: native `openclaw.plugin.json` manifest + `lib/openclaw.js` (`skills: ["./skills"]`)<br>- Helpers & UI: Windows / Linux / macOS, stdlib-only Python / Node 18+ |
 
-## Integrated Management UI (v1.3.0)
+## Integrated Management UI (v1.4.0: DSH 0.2.x–0.4.x)
 
 Launch the loopback-only management console locally (`127.0.0.1`):
 
