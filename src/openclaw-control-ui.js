@@ -1,5 +1,5 @@
 /**
- * OpenClaw Control UI native plugin entry for Agent Booster (v1.5.6).
+ * OpenClaw Control UI native plugin entry for Agent Booster (v1.5.7).
  *
  * - Unified 3 modes: approval / supervision / progression (advisor merged into progression).
  * - Management page + persistent floating launcher icon & slide-over session review drawer.
@@ -16,14 +16,7 @@ const MODE_LABELS = {
 };
 const VALID_ENFORCEMENTS = ["enforce", "audit"];
 const LAYERS = ["system", "project", "session", "conversation"];
-const REVIEW_MODEL_PRESETS = [
-  { id: "", label: "跟随宿主默认模型" },
-  { id: "deepseek-reasoner", label: "deepseek-reasoner" },
-  { id: "deepseek-chat", label: "deepseek-chat" },
-  { id: "claude-sonnet-4-6", label: "claude-sonnet-4-6" },
-  { id: "gpt-5.4", label: "gpt-5.4" },
-  { id: "gemini-2.5-pro", label: "gemini-2.5-pro" },
-];
+const DEFAULT_MODEL_OPTION = { id: "", label: "跟随宿主默认模型" };
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -534,6 +527,59 @@ function createShieldIconSvg() {
   return svg;
 }
 
+const STRATEGY_LABELS = {
+  select_best: "择优引导",
+  explore_all: "多路线逐条尝试",
+  explore_remaining: "补全剩余路线实测",
+  converge_best: "实测收敛最优路线",
+  fix_error: "排障修复",
+  execute_plan: "落地执行",
+  custom: "自定义指令",
+  continue: "持续推进",
+};
+
+function appendGroupedModelOptions(selectEl, discoveredModels, currentModel) {
+  const defaultOpt = el("option", "", "跟随宿主默认模型");
+  defaultOpt.value = "";
+  if (!currentModel) defaultOpt.selected = true;
+  selectEl.append(defaultOpt);
+
+  const byProvider = new Map();
+  const knownIds = new Set([""]);
+  for (const m of discoveredModels) {
+    if (!m || !m.id) continue;
+    knownIds.add(m.id);
+    const prov = m.provider || (m.id.includes("/") ? m.id.split("/")[0] : "default");
+    if (!byProvider.has(prov)) byProvider.set(prov, []);
+    byProvider.get(prov).push(m);
+  }
+
+  for (const [prov, list] of byProvider.entries()) {
+    const group = el("optgroup", "");
+    group.label = prov;
+    for (const m of list) {
+      const opt = el("option", "", m.label || m.id);
+      opt.value = m.id;
+      if (currentModel === m.id) opt.selected = true;
+      group.append(opt);
+    }
+    selectEl.append(group);
+  }
+
+  if (discoveredModels.length === 0) {
+    const emptyOpt = el("option", "", "（未在宿主配置中检测到已配置模型）");
+    emptyOpt.value = "";
+    emptyOpt.disabled = true;
+    selectEl.append(emptyOpt);
+  }
+  if (currentModel && !knownIds.has(currentModel)) {
+    const customOpt = el("option", "", `当前已配置：${currentModel}`);
+    customOpt.value = currentModel;
+    customOpt.selected = true;
+    selectEl.append(customOpt);
+  }
+}
+
 function decisionBadgeClass(decision) {
   const v = String(decision || "").toLowerCase();
   if (v === "allow" || v === "approve" || v === "pass") return "ab-oc-badge ab-oc-badge-allow";
@@ -553,6 +599,14 @@ function mountFloatingDrawer(host) {
   let lastNudge = null;
   let liveMessage = "";
   let liveTimer = null;
+  let pollTimer = null;
+  let activeTab = "reviews";
+  let decisionFilter = "all";
+  let searchQuery = "";
+  let expandedAuditKey = "";
+  let nudgeInputVal = "";
+  let advisorQ = "";
+  let lastAdvisorAns = null;
   let activeSession = detectActiveSessionKey(host);
 
   try {
@@ -620,10 +674,19 @@ function mountFloatingDrawer(host) {
   headingWrap.append(titleEl);
   const modePill = el("span", "ab-oc-badge ab-oc-badge-info", "progression");
   headingWrap.append(modePill);
-  const closeBtn = el("button", "ab-oc-btn ab-oc-btn-ghost", "收起");
+  const headerBtns = el("div", "ab-oc-btn-row");
+  const resetPosBtn = el("button", "ab-oc-btn ab-oc-btn-ghost", "⌖");
+  resetPosBtn.type = "button";
+  resetPosBtn.title = "重置面板与图标位置";
+  resetPosBtn.setAttribute("aria-label", "重置面板与图标位置");
+  const closeBtn = el("button", "ab-oc-btn ab-oc-btn-ghost ab-oc-close-btn", "收起");
   closeBtn.type = "button";
   closeBtn.setAttribute("aria-label", "关闭评审面板");
-  drawerHeader.append(headingWrap, closeBtn);
+  headerBtns.append(resetPosBtn, closeBtn);
+  drawerHeader.append(headingWrap, headerBtns);
+
+  const tabBar = el("div", "ab-oc-drawer-tabs");
+  tabBar.setAttribute("role", "tablist");
 
   const liveBar = el("div", "ab-oc-live-status");
   liveBar.setAttribute("role", "status");
@@ -631,7 +694,7 @@ function mountFloatingDrawer(host) {
   liveBar.hidden = true;
 
   const drawerBody = el("div", "ab-oc-drawer-body");
-  drawer.append(drawerHeader, drawerBody);
+  drawer.append(drawerHeader, tabBar, drawerBody);
   wrapper.append(drawer, fabGroup, restoreTab);
   document.body.append(wrapper);
 
@@ -673,7 +736,10 @@ function mountFloatingDrawer(host) {
     fabGroup.style.display = minimized ? "none" : "inline-flex";
     restoreTab.hidden = !minimized;
     restoreTab.style.display = minimized ? "block" : "none";
-    if (open) updateAnchorAttrs();
+    if (open) {
+      updateAnchorAttrs();
+      positionDrawerSafely();
+    }
     if (restoreFocus) {
       const target = minimized ? restoreTab : fab;
       if (target && typeof target.focus === "function") target.focus();
@@ -736,353 +802,731 @@ function mountFloatingDrawer(host) {
     }
   }
 
+  function renderTabs(pendingCount) {
+    tabBar.textContent = "";
+    const tabs = [
+      ["reviews", "评审"],
+      ["queue", "裁决与约束"],
+      ["settings", "策略"],
+    ];
+    for (const [id, label] of tabs) {
+      const btn = el("button", "ab-oc-tab-btn");
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", activeTab === id ? "true" : "false");
+      btn.append(el("span", "", label));
+      if (id === "queue" && pendingCount > 0) {
+        btn.append(el("span", "ab-oc-tab-count", String(pendingCount)));
+      }
+      btn.onclick = () => {
+        activeTab = id;
+        renderDrawer();
+      };
+      tabBar.append(btn);
+    }
+  }
+
   function renderDrawer() {
-    drawerBody.textContent = "";
-    drawerBody.append(liveBar);
     const cfg = (snapshot && snapshot.config) || {};
     const writable = canWrite(host);
-
-    const sessRow = el("label", "ab-oc-field");
-    sessRow.append(el("span", "ab-oc-field-label", "当前会话"));
-    const sessSelect = el("select", "ab-oc-select");
-    const allOpt = el("option", "", "全部会话");
-    allOpt.value = "";
-    if (!activeSession) allOpt.selected = true;
-    sessSelect.append(allOpt);
-    for (const key of (snapshot && snapshot.sessions) || []) {
-      const opt = el("option", "", key);
-      opt.value = key;
-      if (activeSession === key) opt.selected = true;
-      sessSelect.append(opt);
-    }
-    sessSelect.onchange = () => {
-      activeSession = sessSelect.value;
-      refresh();
-    };
-    sessRow.append(sessSelect);
-    drawerBody.append(sessRow);
-
-    const ctrlSection = el("div", "ab-oc-drawer-section");
-    const ctrlGrid = el("div", "ab-oc-drawer-grid");
-
-    const modeField = el("label", "ab-oc-field");
-    modeField.append(el("span", "ab-oc-field-label", "运行模式"));
-    const modeSel = el("select", "ab-oc-select");
-    modeSel.disabled = busy || !writable;
-    for (const m of VALID_MODES) {
-      const opt = el("option", "", MODE_LABELS[m] || m);
-      opt.value = m;
-      if (cfg.mode === m) opt.selected = true;
-      modeSel.append(opt);
-    }
-    modeSel.onchange = async () => {
-      const client = getRpcClient(host);
-      if (!client) return;
-      await client.request("agent-booster.mode.set", { mode: modeSel.value });
-      announce(`已切换模式为 ${modeSel.value}`);
-      notify(host, `已切换模式为 ${modeSel.value}`, "info");
-      await refresh();
-    };
-    modeField.append(modeSel);
-
-    const enfField = el("label", "ab-oc-field");
-    enfField.append(el("span", "ab-oc-field-label", "执行策略"));
-    const enfSel = el("select", "ab-oc-select");
-    enfSel.disabled = busy || !writable;
-    for (const e of VALID_ENFORCEMENTS) {
-      const opt = el("option", "", e === "enforce" ? "enforce（拦截）" : "audit（仅记录）");
-      opt.value = e;
-      if (cfg.enforcement === e) opt.selected = true;
-      enfSel.append(opt);
-    }
-    enfSel.onchange = async () => {
-      const client = getRpcClient(host);
-      if (!client) return;
-      await client.request("agent-booster.enforcement.set", { enforcement: enfSel.value });
-      announce(`已切换策略为 ${enfSel.value}`);
-      notify(host, `已切换执行策略为 ${enfSel.value}`, "info");
-      await refresh();
-    };
-    enfField.append(enfSel);
-    ctrlGrid.append(modeField, enfField);
-    ctrlSection.append(ctrlGrid);
-
-    const modelField = el("label", "ab-oc-field");
-    modelField.append(el("span", "ab-oc-field-label", "评审所用模型"));
-    const modelSel = el("select", "ab-oc-select");
-    modelSel.disabled = busy || !writable;
-    const currentModel = cfg.reviewModel || "";
-    const presetIds = new Set(REVIEW_MODEL_PRESETS.map((p) => p.id));
-    for (const p of REVIEW_MODEL_PRESETS) {
-      const opt = el("option", "", p.label);
-      opt.value = p.id;
-      if (currentModel === p.id) opt.selected = true;
-      modelSel.append(opt);
-    }
-    if (currentModel && !presetIds.has(currentModel)) {
-      const customOpt = el("option", "", `自定义：${currentModel}`);
-      customOpt.value = currentModel;
-      customOpt.selected = true;
-      modelSel.append(customOpt);
-    }
-    modelSel.onchange = async () => {
-      const client = getRpcClient(host);
-      if (!client) return;
-      await client.request("agent-booster.policy.set", { reviewModel: modelSel.value });
-      const msg = modelSel.value ? `评审模型已设为 ${modelSel.value}` : "评审模型已改为跟随宿主默认";
-      announce(msg);
-      notify(host, msg, "info");
-      await refresh();
-    };
-    const modelRow = el("div", "ab-oc-model-row");
-    const customModelInput = el("input", "ab-oc-input");
-    customModelInput.type = "text";
-    customModelInput.placeholder = "自定义模型 ID（留空跟随默认）";
-    customModelInput.setAttribute("aria-label", "自定义评审模型 ID");
-    customModelInput.value = currentModel;
-    customModelInput.disabled = busy || !writable;
-    const saveModelBtn = el("button", "ab-oc-btn", "应用");
-    saveModelBtn.type = "button";
-    saveModelBtn.disabled = busy || !writable;
-    saveModelBtn.onclick = async () => {
-      const client = getRpcClient(host);
-      if (!client) return;
-      await client.request("agent-booster.policy.set", { reviewModel: customModelInput.value.trim() });
-      announce("评审模型已更新");
-      notify(host, "评审模型已更新", "info");
-      await refresh();
-    };
-    modelRow.append(customModelInput, saveModelBtn);
-    modelField.append(modelSel, modelRow);
-    ctrlSection.append(modelField);
-
-    const toggleGrid = el("div", "ab-oc-drawer-toggles");
-    for (const [key, label, value, isKill] of [
-      ["autoDrive", "自动回复驱动", cfg.autoDrive !== false, false],
-      ["autoReview", "主动介入评审", cfg.autoReview !== false, false],
-      ["injectInfo", "注入 info 提示", Boolean(cfg.injectInfo), false],
-      ["enforceBeforeToolCall", "工具前拦截门禁", Boolean(cfg.enforceBeforeToolCall), false],
-      ["disabled", "急停开关", Boolean(cfg.disabled), true],
-    ]) {
-      const wrap = el("label", "ab-oc-toggle");
-      wrap.append(el("span", "", label));
-      const chk = document.createElement("input");
-      chk.type = "checkbox";
-      chk.className = isKill ? "ab-oc-switch ab-oc-switch-danger" : "ab-oc-switch";
-      chk.checked = value;
-      chk.disabled = busy || !writable;
-      chk.setAttribute("role", "switch");
-      chk.setAttribute("aria-checked", value ? "true" : "false");
-      chk.onchange = async () => {
-        const client = getRpcClient(host);
-        if (!client) return;
-        chk.setAttribute("aria-checked", chk.checked ? "true" : "false");
-        if (isKill) {
-          await client.request("agent-booster.kill-switch.set", { disabled: chk.checked });
-          announce(chk.checked ? "已开启急停暂停" : "已恢复评审运行");
-        } else {
-          await client.request("agent-booster.policy.set", { [key]: chk.checked });
-          announce(`${label}已${chk.checked ? "开启" : "关闭"}`);
-        }
-        await refresh();
-      };
-      wrap.append(chk);
-      toggleGrid.append(wrap);
-    }
-    ctrlSection.append(toggleGrid);
-    drawerBody.append(ctrlSection);
-
-    const actionRow = el("div", "ab-oc-btn-row");
-    const nudgeBtn = el("button", "ab-oc-btn ab-oc-btn-primary", "触发自动回复推进");
-    nudgeBtn.type = "button";
-    nudgeBtn.disabled = busy || !writable;
-    nudgeBtn.onclick = async () => {
-      const client = getRpcClient(host);
-      if (!client || busy) return;
-      busy = true;
-      renderDrawer();
-      try {
-        lastNudge = await client.request("agent-booster.session.nudge", {
-          sessionKey: activeSession || undefined,
-        });
-        const msg = lastNudge.sent ? "已向会话发送推进指令" : `已生成推进指令（${lastNudge.reason}）`;
-        announce(msg);
-        notify(host, msg, "info");
-        await refresh();
-      } catch (err) {
-        const msg = `推进失败：${err && err.message ? err.message : String(err)}`;
-        announce(msg);
-        notify(host, msg, "error");
-      } finally {
-        busy = false;
-        if (!disposed) renderDrawer();
-      }
-    };
-    const refreshBtn = el("button", "ab-oc-btn", "刷新");
-    refreshBtn.type = "button";
-    refreshBtn.onclick = () => {
-      announce("正在刷新评审记录…");
-      refresh();
-    };
-    actionRow.append(nudgeBtn, refreshBtn);
-    drawerBody.append(actionRow);
-
-    if (lastNudge && lastNudge.message) {
-      const box = el("div", "ab-oc-nudge-box");
-      box.append(el("strong", "", lastNudge.sent ? "已注入自动回复" : `待发送（${lastNudge.reason}）`));
-      box.append(el("p", "ab-oc-muted", lastNudge.message));
-      const copyBtn = el("button", "ab-oc-btn", "复制指令");
-      copyBtn.type = "button";
-      copyBtn.onclick = async () => {
-        await copyTextSafe(lastNudge.message);
-        announce("已复制推进指令");
-      };
-      box.append(copyBtn);
-      drawerBody.append(box);
-    }
-
-    const queueItems = ((snapshot && snapshot.queue && snapshot.queue.items) || []).filter(
+    const pendingItems = ((snapshot && snapshot.queue && snapshot.queue.items) || []).filter(
       (item) => item.status === "pending",
     );
-    if (queueItems.length > 0) {
-      drawerBody.append(el("h3", "ab-oc-drawer-subtitle", `待人工裁决 (${queueItems.length})`));
-      for (const item of queueItems) {
-        const card = el("article", "ab-oc-list-item");
-        card.append(el("strong", "", item.question || item.id));
-        const btns = el("div", "ab-oc-btn-row");
-        for (const [status, label] of [
-          ["approved", "批准"],
-          ["rejected", "拒绝"],
-          ["waived", "豁免"],
-        ]) {
-          const btn = el("button", "ab-oc-btn", label);
-          btn.type = "button";
-          btn.disabled = busy || !writable;
-          btn.onclick = async () => {
-            const client = getRpcClient(host);
-            if (!client) return;
-            await client.request("agent-booster.queue.resolve", {
-              id: item.id,
-              status,
-              reason: `Resolved via floating drawer (${status})`,
-            });
-            announce(`已将裁决项标记为${label}`);
-            await refresh();
-          };
-          btns.append(btn);
+    renderTabs(pendingItems.length);
+    drawerBody.textContent = "";
+    drawerBody.append(liveBar);
+
+    if (activeTab === "reviews") {
+      // 1. Round progress + adaptive nudge card
+      const rp = (snapshot && snapshot.roundProgress) || { current: 0, maxRounds: cfg.maxRounds || 8 };
+      const nudgeCard = el("div", "ab-oc-drawer-section");
+      const progWrap = el("div", "ab-oc-progress-wrap");
+      const progMeta = el("div", "ab-oc-list-meta");
+      progMeta.append(el("strong", "", `自动推进进度：${rp.current} / ${rp.maxRounds} 轮`));
+      const resetRoundBtn = el("button", "ab-oc-btn ab-oc-btn-ghost", "重置轮次");
+      resetRoundBtn.type = "button";
+      resetRoundBtn.disabled = busy || !writable;
+      resetRoundBtn.onclick = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        await client.request("agent-booster.rounds.reset", {});
+        announce("已重置推进轮次计数");
+        await refresh();
+      };
+      progMeta.append(resetRoundBtn);
+      const bar = el("div", "ab-oc-progress-bar");
+      const fill = el("div", "ab-oc-progress-fill");
+      fill.style.width = `${Math.min(100, Math.round(((rp.current || 0) / Math.max(rp.maxRounds || 1, 1)) * 100))}%`;
+      bar.append(fill);
+      progWrap.append(progMeta, bar);
+      nudgeCard.append(progWrap);
+
+      const tplRow = el("div", "ab-oc-chip-row");
+      for (const [label, promptText] of [
+        ["智能择优/多路线探索", ""],
+        ["逐条尝试对比", "当前候选方案尚无法确定最优，请在安全可逆前提下逐条尝试并对比实测结果，再做后续规划与收敛。"],
+        ["补齐测试验证", "请为当前改动补齐单元测试与回归验证，全部通过后再继续下一步。"],
+      ]) {
+        const chip = el("button", "ab-oc-chip", label);
+        chip.type = "button";
+        chip.onclick = () => {
+          nudgeInputVal = promptText;
+          nudgeInput.value = promptText;
+          nudgeInput.focus();
+        };
+        tplRow.append(chip);
+      }
+      nudgeCard.append(tplRow);
+
+      const nudgeInput = el("input", "ab-oc-input");
+      nudgeInput.type = "text";
+      nudgeInput.placeholder = "粘贴主 Agent 回复或自定义指令（留空自动读取最新回复择优/探索）";
+      nudgeInput.setAttribute("aria-label", "推进指令或主 Agent 回复");
+      nudgeInput.value = nudgeInputVal;
+      nudgeInput.oninput = () => { nudgeInputVal = nudgeInput.value; };
+      nudgeCard.append(nudgeInput);
+
+      const actionRow = el("div", "ab-oc-btn-row");
+      const nudgeBtn = el("button", "ab-oc-btn ab-oc-btn-primary", "触发智能推进");
+      nudgeBtn.type = "button";
+      nudgeBtn.disabled = busy || !writable;
+      nudgeBtn.onclick = async () => {
+        const client = getRpcClient(host);
+        if (!client || busy) return;
+        busy = true;
+        renderDrawer();
+        try {
+          const text = nudgeInputVal.trim();
+          const looksLikeOptions = /\n|1\.|方案|路线|Option/i.test(text);
+          lastNudge = await client.request("agent-booster.session.nudge", {
+            sessionKey: activeSession || undefined,
+            lastAgentReply: looksLikeOptions ? text : "",
+            customPrompt: !looksLikeOptions && text ? text : "",
+          });
+          const strat = lastNudge.routePlan ? STRATEGY_LABELS[lastNudge.routePlan.strategy] || lastNudge.routePlan.strategy : "";
+          const msg = lastNudge.sent
+            ? `已注入推进指令${strat ? `（${strat}）` : ""}`
+            : `已生成推进指令（${lastNudge.reason}）`;
+          announce(msg);
+          notify(host, msg, "info");
+          await refresh();
+        } catch (err) {
+          const msg = `推进失败：${err && err.message ? err.message : String(err)}`;
+          announce(msg);
+          notify(host, msg, "error");
+        } finally {
+          busy = false;
+          if (!disposed) renderDrawer();
         }
-        card.append(btns);
-        drawerBody.append(card);
-      }
-    }
+      };
+      const refreshBtn = el("button", "ab-oc-btn", "刷新");
+      refreshBtn.type = "button";
+      refreshBtn.onclick = () => { announce("正在刷新评审记录…"); refresh(); };
+      const verifyChainBtn = el("button", "ab-oc-btn", "校验链");
+      verifyChainBtn.type = "button";
+      verifyChainBtn.onclick = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        const res = await client.request("agent-booster.audit.verify", {});
+        announce(res && res.valid ? `哈希链完整 (${res.verified}/${res.total})` : `检测到哈希链异常 (${(res && res.tampered && res.tampered.length) || 0})`);
+      };
+      actionRow.append(nudgeBtn, refreshBtn, verifyChainBtn);
+      nudgeCard.append(actionRow);
+      drawerBody.append(nudgeCard);
 
-    drawerBody.append(el("h3", "ab-oc-drawer-subtitle", "评审记录"));
-    const entries = (snapshot && snapshot.audit && snapshot.audit.entries) || [];
-    if (entries.length === 0) {
-      drawerBody.append(el("p", "ab-oc-empty", "当前会话暂无评审记录。"));
+      const askCard = el("div", "ab-oc-drawer-section");
+      const askHd = el("div", "ab-oc-list-meta");
+      askHd.append(el("strong", "", "向评审员提问（不注入主会话）"));
+      const newAdvBtn = el("button", "ab-oc-btn ab-oc-btn-ghost", "新建评审");
+      newAdvBtn.type = "button";
+      newAdvBtn.onclick = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        await client.request("agent-booster.advisor.reset", { sessionKey: activeSession || null });
+        lastAdvisorAns = null;
+        announce("已新建评审会话（上下文已清空）");
+        renderDrawer();
+      };
+      askHd.append(newAdvBtn);
+      askCard.append(askHd);
+      const askRow = el("div", "ab-oc-btn-row");
+      const askInp = el("input", "ab-oc-input");
+      askInp.type = "text";
+      askInp.style.flex = "1";
+      askInp.placeholder = "直接向评审员提问当前风险或路线建议…";
+      askInp.value = advisorQ;
+      askInp.oninput = () => { advisorQ = askInp.value; };
+      const askBtn = el("button", "ab-oc-btn", "提问");
+      askBtn.type = "button";
+      askBtn.onclick = async () => {
+        const client = getRpcClient(host);
+        const q = advisorQ.trim();
+        if (!client || !q) return;
+        lastAdvisorAns = await client.request("agent-booster.advisor.ask", { sessionKey: activeSession || null, question: q });
+        advisorQ = "";
+        announce("评审员已回复（仅在面板展示）");
+        renderDrawer();
+      };
+      askRow.append(askInp, askBtn);
+      askCard.append(askRow);
+      if (lastAdvisorAns && lastAdvisorAns.answer) {
+        const ansBox = el("div", "ab-oc-drawer-item");
+        ansBox.append(el("div", "ab-oc-muted", `来源：${lastAdvisorAns.source || "advisor"} · 模型：${lastAdvisorAns.model || "-"}`));
+        const ansBody = el("div", "", lastAdvisorAns.answer);
+        ansBody.style.whiteSpace = "pre-wrap";
+        ansBox.append(ansBody);
+        askCard.append(ansBox);
+      }
+      drawerBody.append(askCard);
+
+      const exp = snapshot && snapshot.exploration;
+      if (exp && exp.status === "exploring" && Array.isArray(exp.routes) && exp.routes.length > 0) {
+        const expBox = el("div", "ab-oc-nudge-box");
+        const expHd = el("div", "ab-oc-list-meta");
+        const triedCount = exp.routes.filter((r) => r.tried).length;
+        expHd.append(el("strong", "", `多路线实测中（${triedCount}/${exp.routes.length}）`));
+        const clrExpBtn = el("button", "ab-oc-btn ab-oc-btn-ghost", "清除");
+        clrExpBtn.type = "button";
+        clrExpBtn.onclick = async () => {
+          const client = getRpcClient(host);
+          if (!client) return;
+          await client.request("agent-booster.exploration.clear", { sessionKey: activeSession || null });
+          announce("已清除当前多路线探索状态");
+          await refresh();
+        };
+        expHd.append(clrExpBtn);
+        expBox.append(expHd);
+        for (const r of exp.routes) {
+          const statusIcon = r.tried ? (r.outcome === "fail" ? "✕" : "✓") : "○";
+          expBox.append(el("div", "ab-oc-muted", `${statusIcon} ${r.label}：${r.text}${r.outcome ? ` [${r.outcome}]` : ""}`));
+        }
+        drawerBody.append(expBox);
+      }
+
+      if (lastNudge && lastNudge.message) {
+        const box = el("div", "ab-oc-nudge-box");
+        const topRow = el("div", "ab-oc-list-meta");
+        topRow.append(el("strong", "", lastNudge.sent ? "已注入自动回复" : `待发送（${lastNudge.reason}）`));
+        if (lastNudge.routePlan && lastNudge.routePlan.strategy) {
+          topRow.append(el("span", "ab-oc-badge ab-oc-badge-info", STRATEGY_LABELS[lastNudge.routePlan.strategy] || lastNudge.routePlan.strategy));
+        }
+        box.append(topRow);
+        if (lastNudge.routePlan && lastNudge.routePlan.rationale) {
+          box.append(el("p", "ab-oc-muted", `决策依据：${lastNudge.routePlan.rationale}`));
+        }
+        box.append(el("p", "ab-oc-muted", lastNudge.message));
+        const copyBtn = el("button", "ab-oc-btn", "复制指令");
+        copyBtn.type = "button";
+        copyBtn.onclick = async () => { await copyTextSafe(lastNudge.message); announce("已复制推进指令"); };
+        box.append(copyBtn);
+        drawerBody.append(box);
+      }
+
+      // 2. Audit filter & search bar
+      const filterRow = el("div", "ab-oc-chip-row");
+      for (const [val, label] of [
+        ["all", "全部"],
+        ["deny", "拦截"],
+        ["warn", "告警"],
+        ["allow", "放行"],
+      ]) {
+        const chip = el("button", "ab-oc-chip", label);
+        chip.type = "button";
+        chip.setAttribute("data-active", decisionFilter === val ? "true" : "false");
+        chip.onclick = () => { decisionFilter = val; renderDrawer(); };
+        filterRow.append(chip);
+      }
+      drawerBody.append(filterRow);
+
+      const searchInp = el("input", "ab-oc-input");
+      searchInp.type = "search";
+      searchInp.placeholder = "搜索工具名、模型或评审摘要…";
+      searchInp.setAttribute("aria-label", "搜索评审记录");
+      searchInp.value = searchQuery;
+      searchInp.oninput = () => { searchQuery = searchInp.value; renderDrawer(); };
+      drawerBody.append(searchInp);
+
+      const allEntries = (snapshot && snapshot.audit && snapshot.audit.entries) || [];
+      const qLower = searchQuery.trim().toLowerCase();
+      const filtered = allEntries.filter((rec) => {
+        if (decisionFilter === "deny" && rec.decision !== "deny") return false;
+        if (decisionFilter === "allow" && rec.decision !== "allow") return false;
+        if (decisionFilter === "warn" && rec.severity !== "blocker" && rec.severity !== "concern" && !rec.wouldDeny) return false;
+        if (qLower) {
+          const hay = `${rec.toolName || ""} ${rec.guardianSummary || ""} ${rec.advisorSummary || ""} ${rec.decision || ""}`.toLowerCase();
+          if (!hay.includes(qLower)) return false;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        drawerBody.append(el("p", "ab-oc-empty", allEntries.length === 0 ? "当前会话暂无评审记录。" : "无匹配的评审记录。"));
+      } else {
+        for (let idx = 0; idx < Math.min(filtered.length, 25); idx += 1) {
+          const rec = filtered[idx];
+          const recKey = `${rec.timestamp || ""}-${idx}`;
+          const row = el("article", "ab-oc-list-item ab-oc-list-item-clickable");
+          const meta = el("div", "ab-oc-list-meta");
+          meta.append(
+            el("span", decisionBadgeClass(rec.decision), `${rec.decision || "-"} / ${rec.action || "-"}`),
+            el("span", decisionBadgeClass(rec.severity || rec.riskLevel), rec.severity || rec.riskLevel || "-"),
+          );
+          row.append(meta);
+          const summary = rec.advisorSummary || rec.guardianSummary || rec.toolName || "";
+          if (summary) row.append(el("p", "ab-oc-muted", summary));
+          if (expandedAuditKey === recKey) {
+            const detail = el("div", "ab-oc-detail-box");
+            detail.append(el("span", "", `时间：${rec.timestamp || "-"}`));
+            detail.append(el("span", "", `工具/路径：${rec.toolName || "-"} · ${rec.reviewerPath || "-"} · ${rec.mode || "-"}`));
+            if (rec.guardianSummary && rec.guardianSummary !== summary) {
+              detail.append(el("span", "", `守护摘要：${rec.guardianSummary}`));
+            }
+            const cpBtn = el("button", "ab-oc-btn", "复制摘要");
+            cpBtn.type = "button";
+            cpBtn.onclick = async (ev) => {
+              ev.stopPropagation();
+              await copyTextSafe(summary || rec.guardianSummary || "");
+              announce("已复制评审摘要");
+            };
+            detail.append(cpBtn);
+            row.append(detail);
+          }
+          row.onclick = () => {
+            expandedAuditKey = expandedAuditKey === recKey ? "" : recKey;
+            renderDrawer();
+          };
+          drawerBody.append(row);
+        }
+      }
+    } else if (activeTab === "queue") {
+      drawerBody.append(el("h3", "ab-oc-drawer-subtitle", `待人工裁决 (${pendingItems.length})`));
+      if (pendingItems.length === 0) {
+        drawerBody.append(el("p", "ab-oc-empty", "当前没有待处理的人工裁决项。"));
+      } else {
+        for (const item of pendingItems) {
+          const card = el("article", "ab-oc-list-item");
+          card.append(el("strong", "", item.question || item.id));
+          if (item.blocks) card.append(el("p", "ab-oc-muted", `阻塞：${item.blocks}`));
+          const btns = el("div", "ab-oc-btn-row");
+          for (const [status, label] of [["approved", "批准"], ["rejected", "拒绝"], ["waived", "豁免"]]) {
+            const btn = el("button", "ab-oc-btn", label);
+            btn.type = "button";
+            btn.disabled = busy || !writable;
+            btn.onclick = async () => {
+              const client = getRpcClient(host);
+              if (!client) return;
+              await client.request("agent-booster.queue.resolve", {
+                id: item.id,
+                status,
+                reason: `Resolved via floating drawer (${status})`,
+              });
+              announce(`已将裁决项标记为${label}`);
+              await refresh();
+            };
+            btns.append(btn);
+          }
+          card.append(btns);
+          drawerBody.append(card);
+        }
+      }
+
+      // Quick Session constraints viewer & adder
+      drawerBody.append(el("h3", "ab-oc-drawer-subtitle", "当前会话约束（Session 层）"));
+      const sessionConstraints = (snapshot && snapshot.constraints && snapshot.constraints.layers && snapshot.constraints.layers.session) || [];
+      const cSection = el("div", "ab-oc-drawer-section");
+      if (sessionConstraints.length === 0) {
+        cSection.append(el("p", "ab-oc-empty", "暂无会话级自定义约束。可用「禁止: 关键词」触发实时拦截。"));
+      } else {
+        for (const line of sessionConstraints) {
+          cSection.append(el("div", "ab-oc-list-item", line));
+        }
+      }
+      const addRow = el("div", "ab-oc-model-row");
+      const addInp = el("input", "ab-oc-input");
+      addInp.type = "text";
+      addInp.placeholder = "新增约束（如：禁止: 修改 dist/）";
+      addInp.disabled = busy || !writable;
+      const addBtn = el("button", "ab-oc-btn ab-oc-btn-primary", "添加");
+      addBtn.type = "button";
+      addBtn.disabled = busy || !writable;
+      addBtn.onclick = async () => {
+        const val = addInp.value.trim();
+        const client = getRpcClient(host);
+        if (!client || !val) return;
+        await client.request("agent-booster.constraints.addSession", { layer: "session", text: val });
+        announce("已追加会话约束");
+        await refresh();
+      };
+      addRow.append(addInp, addBtn);
+      cSection.append(addRow);
+      drawerBody.append(cSection);
     } else {
-      for (const rec of entries.slice(0, 20)) {
-        const row = el("article", "ab-oc-list-item");
-        const meta = el("div", "ab-oc-list-meta");
-        const decisionPill = el("span", decisionBadgeClass(rec.decision), `${rec.decision || "-"} / ${rec.action || "-"}`);
-        const sevPill = el("span", decisionBadgeClass(rec.severity || rec.riskLevel), rec.severity || rec.riskLevel || "-");
-        meta.append(decisionPill, sevPill);
-        row.append(meta);
-        const summary = rec.advisorSummary || rec.guardianSummary || rec.toolName || "";
-        if (summary) row.append(el("p", "ab-oc-muted", summary));
-        drawerBody.append(row);
+      // Settings tab
+      const sessRow = el("label", "ab-oc-field");
+      sessRow.append(el("span", "ab-oc-field-label", "当前会话"));
+      const sessSelect = el("select", "ab-oc-select");
+      const allOpt = el("option", "", "全部会话");
+      allOpt.value = "";
+      if (!activeSession) allOpt.selected = true;
+      sessSelect.append(allOpt);
+      for (const key of (snapshot && snapshot.sessions) || []) {
+        const opt = el("option", "", key);
+        opt.value = key;
+        if (activeSession === key) opt.selected = true;
+        sessSelect.append(opt);
       }
+      sessSelect.onchange = () => { activeSession = sessSelect.value; refresh(); };
+      sessRow.append(sessSelect);
+      drawerBody.append(sessRow);
+
+      const ctrlSection = el("div", "ab-oc-drawer-section");
+      const ctrlGrid = el("div", "ab-oc-drawer-grid");
+
+      const modeField = el("label", "ab-oc-field");
+      modeField.append(el("span", "ab-oc-field-label", "运行模式"));
+      const modeSel = el("select", "ab-oc-select");
+      modeSel.disabled = busy || !writable;
+      for (const m of VALID_MODES) {
+        const opt = el("option", "", MODE_LABELS[m] || m);
+        opt.value = m;
+        if (cfg.mode === m) opt.selected = true;
+        modeSel.append(opt);
+      }
+      modeSel.onchange = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        await client.request("agent-booster.mode.set", { mode: modeSel.value });
+        announce(`已切换模式为 ${modeSel.value}`);
+        await refresh();
+      };
+      modeField.append(modeSel);
+
+      const enfField = el("label", "ab-oc-field");
+      enfField.append(el("span", "ab-oc-field-label", "执行策略"));
+      const enfSel = el("select", "ab-oc-select");
+      enfSel.disabled = busy || !writable;
+      for (const e of VALID_ENFORCEMENTS) {
+        const opt = el("option", "", e === "enforce" ? "enforce（拦截）" : "audit（仅记录）");
+        opt.value = e;
+        if (cfg.enforcement === e) opt.selected = true;
+        enfSel.append(opt);
+      }
+      enfSel.onchange = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        await client.request("agent-booster.enforcement.set", { enforcement: enfSel.value });
+        announce(`已切换策略为 ${enfSel.value}`);
+        await refresh();
+      };
+      enfField.append(enfSel);
+      ctrlGrid.append(modeField, enfField);
+      ctrlSection.append(ctrlGrid);
+
+      const modelField = el("label", "ab-oc-field");
+      modelField.append(el("span", "ab-oc-field-label", "评审所用模型（宿主配置）"));
+      const modelSel = el("select", "ab-oc-select");
+      modelSel.disabled = busy || !writable;
+      const currentModel = cfg.reviewModel || "";
+      const discoveredModels = Array.isArray(snapshot && snapshot.availableModels) ? snapshot.availableModels : [];
+      appendGroupedModelOptions(modelSel, discoveredModels, currentModel);
+      modelSel.onchange = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        await client.request("agent-booster.policy.set", { reviewModel: modelSel.value });
+        announce(modelSel.value ? `评审模型已设为 ${modelSel.value}` : "评审模型已改为跟随宿主默认");
+        await refresh();
+      };
+      const modelRow = el("div", "ab-oc-model-row");
+      const customModelInput = el("input", "ab-oc-input");
+      customModelInput.type = "text";
+      customModelInput.placeholder = "provider/model_name（留空跟随默认）";
+      customModelInput.setAttribute("aria-label", "自定义评审模型 ID");
+      customModelInput.value = currentModel;
+      customModelInput.disabled = busy || !writable;
+      const saveModelBtn = el("button", "ab-oc-btn", "应用");
+      saveModelBtn.type = "button";
+      saveModelBtn.disabled = busy || !writable;
+      saveModelBtn.onclick = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        await client.request("agent-booster.policy.set", { reviewModel: customModelInput.value.trim() });
+        announce("评审模型已更新");
+        await refresh();
+      };
+      modelRow.append(customModelInput, saveModelBtn);
+      modelField.append(modelSel, modelRow);
+      const sources = Array.isArray(snapshot && snapshot.modelSources) ? snapshot.modelSources : [];
+      if (sources.length > 0) {
+        modelField.append(el("span", "ab-oc-drawer-hint", `配置来源：${sources.join("、")}`));
+      }
+      ctrlSection.append(modelField);
+
+      const roundField = el("label", "ab-oc-field");
+      roundField.append(el("span", "ab-oc-field-label", "最大自动推进轮次（maxRounds）"));
+      const roundRow = el("div", "ab-oc-model-row");
+      const roundInput = el("input", "ab-oc-input");
+      roundInput.type = "number";
+      roundInput.min = "1";
+      roundInput.max = "50";
+      roundInput.value = String(cfg.maxRounds || 8);
+      roundInput.disabled = busy || !writable;
+      const saveRoundBtn = el("button", "ab-oc-btn", "保存");
+      saveRoundBtn.type = "button";
+      saveRoundBtn.disabled = busy || !writable;
+      saveRoundBtn.onclick = async () => {
+        const client = getRpcClient(host);
+        const n = Number(roundInput.value);
+        if (!client || !Number.isInteger(n) || n < 1) return;
+        await client.request("agent-booster.policy.set", { maxRounds: n });
+        announce(`最大推进轮次已设为 ${n}`);
+        await refresh();
+      };
+      roundRow.append(roundInput, saveRoundBtn);
+      roundField.append(roundRow);
+      ctrlSection.append(roundField);
+
+      const toggleGrid = el("div", "ab-oc-drawer-toggles");
+      for (const [key, label, value, isKill] of [
+        ["autoDrive", "自动回复驱动", cfg.autoDrive !== false, false],
+        ["autoReview", "主动介入评审", cfg.autoReview !== false, false],
+        ["injectInfo", "注入 info 提示", Boolean(cfg.injectInfo), false],
+        ["enforceBeforeToolCall", "工具前拦截门禁", Boolean(cfg.enforceBeforeToolCall), false],
+        ["disabled", "急停开关", Boolean(cfg.disabled), true],
+      ]) {
+        const wrap = el("label", "ab-oc-toggle");
+        wrap.append(el("span", "", label));
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.className = isKill ? "ab-oc-switch ab-oc-switch-danger" : "ab-oc-switch";
+        chk.checked = value;
+        chk.disabled = busy || !writable;
+        chk.setAttribute("role", "switch");
+        chk.setAttribute("aria-checked", value ? "true" : "false");
+        chk.onchange = async () => {
+          const client = getRpcClient(host);
+          if (!client) return;
+          chk.setAttribute("aria-checked", chk.checked ? "true" : "false");
+          if (isKill) {
+            await client.request("agent-booster.kill-switch.set", { disabled: chk.checked });
+            announce(chk.checked ? "已开启急停暂停" : "已恢复评审运行");
+          } else {
+            await client.request("agent-booster.policy.set", { [key]: chk.checked });
+            announce(`${label}已${chk.checked ? "开启" : "关闭"}`);
+          }
+          await refresh();
+        };
+        wrap.append(chk);
+        toggleGrid.append(wrap);
+      }
+      ctrlSection.append(toggleGrid);
+      drawerBody.append(ctrlSection);
     }
 
-    drawerBody.append(el("p", "ab-oc-drawer-hint", "提示：按 Esc 关闭 · 拖动图标调整位置 · 双击复位"));
+    drawerBody.append(el("p", "ab-oc-drawer-hint", "提示：按 Esc 关闭 · 拖动标题栏移动面板 · 点 ⌖ 复位位置"));
+    if (open) clampDrawerWithinViewport();
   }
 
-  // --- Draggable floating position (pointer capture + viewport clamp + anchor flip + localStorage) ---
-  let dragState = null;
+  // --- Independent fixed-layer dragging & strict viewport clamping for FAB and Drawer ---
+  let fabDragState = null;
+  let drawerDragState = null;
+  let drawerUserPinned = false;
   let suppressNextClick = false;
-  function resetPos() {
-    wrapper.style.left = "";
-    wrapper.style.top = "";
-    wrapper.style.right = "20px";
-    wrapper.style.bottom = "20px";
-    wrapper.setAttribute("data-anchor-x", "right");
-    wrapper.setAttribute("data-anchor-y", "bottom");
-    try {
-      if (typeof window !== "undefined" && window.localStorage) {
-        window.localStorage.removeItem("ab-oc-fab-pos");
-      }
-    } catch {
-      // Ignore storage error.
-    }
-    announce("已重置悬浮图标位置");
-  }
-  function clampAndApplyPos(left, top) {
+
+  function getViewportSize() {
     const vw = typeof window !== "undefined" ? window.innerWidth || 1280 : 1280;
     const vh = typeof window !== "undefined" ? window.innerHeight || 720 : 720;
-    const rect = wrapper.getBoundingClientRect ? wrapper.getBoundingClientRect() : { width: 80, height: 50 };
-    const w = Math.max(rect.width || 80, 48);
-    const h = Math.max(rect.height || 50, 48);
-    const maxL = Math.max(8, vw - w - 8);
-    const maxT = Math.max(8, vh - h - 8);
-    const clampedL = Math.min(Math.max(8, Math.round(left)), maxL);
-    const clampedT = Math.min(Math.max(8, Math.round(top)), maxT);
-    wrapper.style.left = `${clampedL}px`;
-    wrapper.style.top = `${clampedT}px`;
-    wrapper.style.right = "auto";
-    wrapper.style.bottom = "auto";
-    updateAnchorAttrs();
-    return { left: clampedL, top: clampedT };
+    return { vw, vh };
   }
-  function loadSavedPos() {
+
+  function loadStoredPos(key) {
     try {
-      if (typeof window === "undefined" || !window.localStorage) return;
-      const raw = window.localStorage.getItem("ab-oc-fab-pos");
-      if (!raw) return;
+      if (typeof window === "undefined" || !window.localStorage) return null;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (parsed && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) {
-        clampAndApplyPos(parsed.left, parsed.top);
-      }
+      if (parsed && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) return parsed;
     } catch {
-      // Ignore corrupt saved position.
+      // Ignore corrupt storage.
     }
+    return null;
   }
-  function savePos(pos) {
+
+  function saveStoredPos(key, pos) {
     try {
       if (typeof window !== "undefined" && window.localStorage) {
-        window.localStorage.setItem("ab-oc-fab-pos", JSON.stringify(pos));
+        window.localStorage.setItem(key, JSON.stringify(pos));
       }
     } catch {
       // Ignore storage errors.
     }
   }
-  const onPointerMove = (ev) => {
-    if (!dragState) return;
-    const dx = ev.clientX - dragState.startX;
-    const dy = ev.clientY - dragState.startY;
-    if (!dragState.moved && Math.hypot(dx, dy) > 6) {
-      dragState.moved = true;
-      fab.setAttribute("data-dragging", "true");
+
+  function removeStoredPos(key) {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors.
     }
-    if (dragState.moved) {
-      dragState.lastPos = clampAndApplyPos(dragState.origLeft + dx, dragState.origTop + dy);
+  }
+
+  function clampAndApplyFabPos(left, top) {
+    const { vw, vh } = getViewportSize();
+    const rect = fabGroup.getBoundingClientRect ? fabGroup.getBoundingClientRect() : { width: 82, height: 50 };
+    const w = Math.max(rect.width || 82, 48);
+    const h = Math.max(rect.height || 50, 48);
+    const maxL = Math.max(8, vw - w - 8);
+    const maxT = Math.max(8, vh - h - 8);
+    const clampedL = Math.min(Math.max(8, Math.round(left)), maxL);
+    const clampedT = Math.min(Math.max(8, Math.round(top)), maxT);
+    fabGroup.style.left = `${clampedL}px`;
+    fabGroup.style.top = `${clampedT}px`;
+    fabGroup.style.right = "auto";
+    fabGroup.style.bottom = "auto";
+    updateAnchorAttrs();
+    return { left: clampedL, top: clampedT };
+  }
+
+  function getDrawerDimensions() {
+    const { vw, vh } = getViewportSize();
+    const rect = drawer.getBoundingClientRect ? drawer.getBoundingClientRect() : { width: 0, height: 0 };
+    const w = Math.min(Math.max(rect.width || 392, 260), Math.max(260, vw - 16));
+    const h = Math.min(Math.max(rect.height || 460, 180), Math.max(180, vh - 16));
+    return { w, h };
+  }
+
+  function clampAndApplyDrawerPos(left, top) {
+    const { vw, vh } = getViewportSize();
+    const { w, h } = getDrawerDimensions();
+    const maxL = Math.max(8, vw - w - 8);
+    const maxT = Math.max(8, vh - h - 8);
+    const clampedL = Math.min(Math.max(8, Math.round(left)), maxL);
+    const clampedT = Math.min(Math.max(8, Math.round(top)), maxT);
+    drawer.style.left = `${clampedL}px`;
+    drawer.style.top = `${clampedT}px`;
+    drawer.style.right = "auto";
+    drawer.style.bottom = "auto";
+    return { left: clampedL, top: clampedT };
+  }
+
+  function clampDrawerWithinViewport() {
+    if (!open || drawer.hidden) return;
+    const curL = parseFloat(drawer.style.left);
+    const curT = parseFloat(drawer.style.top);
+    if (Number.isFinite(curL) && Number.isFinite(curT)) {
+      clampAndApplyDrawerPos(curL, curT);
+    } else {
+      positionDrawerSafely();
+    }
+  }
+
+  function positionDrawerSafely() {
+    if (!open || drawer.hidden) return;
+    const saved = loadStoredPos("ab-oc-drawer-pos");
+    if (saved) {
+      drawerUserPinned = true;
+      clampAndApplyDrawerPos(saved.left, saved.top);
+      return;
+    }
+    const { vw, vh } = getViewportSize();
+    const { w, h } = getDrawerDimensions();
+    const fRect = fabGroup.getBoundingClientRect ? fabGroup.getBoundingClientRect() : null;
+    const hasFabRect = fRect && (fRect.width > 0 || fRect.height > 0 || fRect.left > 0 || fRect.top > 0);
+    if (!hasFabRect) {
+      clampAndApplyDrawerPos(vw - w - 20, vh - h - 80);
+      return;
+    }
+    const fabCenterX = fRect.left + fRect.width / 2;
+    const preferredLeft = fabCenterX < vw / 2 ? fRect.left : fRect.right - w;
+    const gap = 10;
+    let preferredTop;
+    if (fRect.top - h - gap >= 8) {
+      preferredTop = fRect.top - h - gap;
+    } else if (fRect.bottom + gap + h <= vh - 8) {
+      preferredTop = fRect.bottom + gap;
+    } else {
+      preferredTop = fRect.top >= vh - fRect.bottom ? 8 : vh - h - 8;
+    }
+    clampAndApplyDrawerPos(preferredLeft, preferredTop);
+  }
+
+  function resetPos() {
+    fabGroup.style.left = "";
+    fabGroup.style.top = "";
+    fabGroup.style.right = "20px";
+    fabGroup.style.bottom = "20px";
+    wrapper.setAttribute("data-anchor-x", "right");
+    wrapper.setAttribute("data-anchor-y", "bottom");
+    removeStoredPos("ab-oc-fab-pos");
+    if (open && !drawerUserPinned) positionDrawerSafely();
+    announce("已重置悬浮图标位置");
+  }
+
+  function resetDrawerPos() {
+    drawerUserPinned = false;
+    removeStoredPos("ab-oc-drawer-pos");
+    if (open) positionDrawerSafely();
+    announce("已重置评审面板位置");
+  }
+
+  function loadSavedPos() {
+    const savedFab = loadStoredPos("ab-oc-fab-pos");
+    if (savedFab) clampAndApplyFabPos(savedFab.left, savedFab.top);
+  }
+
+  const onPointerMove = (ev) => {
+    if (fabDragState) {
+      const dx = ev.clientX - fabDragState.startX;
+      const dy = ev.clientY - fabDragState.startY;
+      if (!fabDragState.moved && Math.hypot(dx, dy) > 6) {
+        fabDragState.moved = true;
+        fab.setAttribute("data-dragging", "true");
+      }
+      if (fabDragState.moved) {
+        fabDragState.lastPos = clampAndApplyFabPos(fabDragState.origLeft + dx, fabDragState.origTop + dy);
+      }
+    }
+    if (drawerDragState) {
+      const dx = ev.clientX - drawerDragState.startX;
+      const dy = ev.clientY - drawerDragState.startY;
+      if (!drawerDragState.moved && Math.hypot(dx, dy) > 4) {
+        drawerDragState.moved = true;
+        drawerHeader.setAttribute("data-dragging", "true");
+      }
+      if (drawerDragState.moved) {
+        drawerUserPinned = true;
+        drawerDragState.lastPos = clampAndApplyDrawerPos(drawerDragState.origLeft + dx, drawerDragState.origTop + dy);
+      }
     }
   };
-  const endDrag = (ev) => {
-    if (!dragState) return;
-    if (dragState.pointerId != null && typeof fab.releasePointerCapture === "function") {
-      try { fab.releasePointerCapture(dragState.pointerId); } catch {}
+  const endDrag = () => {
+    if (fabDragState) {
+      if (fabDragState.pointerId != null && typeof fab.releasePointerCapture === "function") {
+        try { fab.releasePointerCapture(fabDragState.pointerId); } catch {}
+      }
+      fab.removeAttribute("data-dragging");
+      if (fabDragState.moved) {
+        suppressNextClick = true;
+        if (fabDragState.lastPos) saveStoredPos("ab-oc-fab-pos", fabDragState.lastPos);
+      }
+      fabDragState = null;
     }
-    fab.removeAttribute("data-dragging");
-    if (dragState.moved) {
-      suppressNextClick = true;
-      if (dragState.lastPos) savePos(dragState.lastPos);
+    if (drawerDragState) {
+      if (drawerDragState.pointerId != null && typeof drawerHeader.releasePointerCapture === "function") {
+        try { drawerHeader.releasePointerCapture(drawerDragState.pointerId); } catch {}
+      }
+      drawerHeader.removeAttribute("data-dragging");
+      if (drawerDragState.moved && drawerDragState.lastPos) {
+        saveStoredPos("ab-oc-drawer-pos", drawerDragState.lastPos);
+      }
+      drawerDragState = null;
     }
-    dragState = null;
   };
   fab.addEventListener("pointerdown", (ev) => {
     if (ev.button !== undefined && ev.button !== 0) return;
-    const rect = wrapper.getBoundingClientRect();
-    dragState = {
+    const rect = fabGroup.getBoundingClientRect();
+    fabDragState = {
       pointerId: ev.pointerId,
       startX: ev.clientX,
       startY: ev.clientY,
@@ -1095,6 +1539,32 @@ function mountFloatingDrawer(host) {
       try { fab.setPointerCapture(ev.pointerId); } catch {}
     }
   });
+  drawerHeader.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    if (ev.target && typeof ev.target.closest === "function" && ev.target.closest("button, input, select, a")) {
+      return;
+    }
+    const rect = drawer.getBoundingClientRect();
+    drawerDragState = {
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      moved: false,
+      lastPos: null,
+    };
+    if (ev.pointerId != null && typeof drawerHeader.setPointerCapture === "function") {
+      try { drawerHeader.setPointerCapture(ev.pointerId); } catch {}
+    }
+  });
+  drawerHeader.addEventListener("dblclick", (ev) => {
+    if (ev.target && typeof ev.target.closest === "function" && ev.target.closest("button, input, select, a")) {
+      return;
+    }
+    ev.preventDefault();
+    resetDrawerPos();
+  });
   fab.addEventListener("dblclick", (ev) => {
     ev.preventDefault();
     resetPos();
@@ -1102,7 +1572,7 @@ function mountFloatingDrawer(host) {
   fab.addEventListener("keydown", (ev) => {
     if (!ev || !ev.shiftKey) return;
     const step = 16;
-    const rect = wrapper.getBoundingClientRect ? wrapper.getBoundingClientRect() : null;
+    const rect = fabGroup.getBoundingClientRect ? fabGroup.getBoundingClientRect() : null;
     if (!rect) return;
     let nx = rect.left;
     let ny = rect.top;
@@ -1112,17 +1582,18 @@ function mountFloatingDrawer(host) {
     else if (ev.key === "ArrowDown") ny += step;
     else return;
     ev.preventDefault();
-    savePos(clampAndApplyPos(nx, ny));
+    saveStoredPos("ab-oc-fab-pos", clampAndApplyFabPos(nx, ny));
   });
   document.addEventListener("pointermove", onPointerMove);
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);
   const onResize = () => {
-    if (wrapper.style.left && wrapper.style.top) {
-      clampAndApplyPos(parseFloat(wrapper.style.left) || 8, parseFloat(wrapper.style.top) || 8);
+    if (fabGroup.style.left && fabGroup.style.top) {
+      clampAndApplyFabPos(parseFloat(fabGroup.style.left) || 8, parseFloat(fabGroup.style.top) || 8);
     } else {
       updateAnchorAttrs();
     }
+    if (open) clampDrawerWithinViewport();
   };
   if (typeof window !== "undefined") window.addEventListener("resize", onResize);
 
@@ -1138,6 +1609,10 @@ function mountFloatingDrawer(host) {
       if (typeof closeBtn.focus === "function") closeBtn.focus();
     }
   };
+  resetPosBtn.onclick = () => {
+    resetPos();
+    resetDrawerPos();
+  };
   closeBtn.onclick = () => {
     open = false;
     syncVisibility(true);
@@ -1150,12 +1625,41 @@ function mountFloatingDrawer(host) {
     refresh();
   };
   const onKeyDown = (ev) => {
-    if (ev && ev.key === "Escape" && open) {
+    if (!ev) return;
+    if (ev.key === "Escape" && open) {
       open = false;
       syncVisibility(true);
+      return;
+    }
+    if (ev.altKey && ev.shiftKey && String(ev.key || "").toLowerCase() === "a") {
+      ev.preventDefault();
+      if (minimized) setMinimized(false);
+      open = !open;
+      syncVisibility(!open);
+      if (open) refresh();
     }
   };
   document.addEventListener("keydown", onKeyDown);
+
+  const onUrlChange = () => {
+    const nextKey = detectActiveSessionKey(host);
+    if (nextKey && nextKey !== activeSession) {
+      activeSession = nextKey;
+      refresh();
+    }
+  };
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("popstate", onUrlChange);
+    window.addEventListener("hashchange", onUrlChange);
+  }
+  pollTimer = setInterval(() => {
+    if (disposed || !open || busy || fabDragState || drawerDragState) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    const ae = typeof document !== "undefined" ? document.activeElement : null;
+    if (ae && drawer.contains && drawer.contains(ae) && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName)) return;
+    refresh();
+  }, 4000);
+  if (pollTimer && typeof pollTimer.unref === "function") pollTimer.unref();
 
   syncVisibility(false);
   loadSavedPos();
@@ -1163,11 +1667,16 @@ function mountFloatingDrawer(host) {
   return () => {
     disposed = true;
     if (liveTimer) clearTimeout(liveTimer);
+    if (pollTimer) clearInterval(pollTimer);
     document.removeEventListener("keydown", onKeyDown);
     document.removeEventListener("pointermove", onPointerMove);
     document.removeEventListener("pointerup", endDrag);
     document.removeEventListener("pointercancel", endDrag);
-    if (typeof window !== "undefined") window.removeEventListener("resize", onResize);
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("popstate", onUrlChange);
+      window.removeEventListener("hashchange", onUrlChange);
+    }
     wrapper.remove();
   };
 }
