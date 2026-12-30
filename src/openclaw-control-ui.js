@@ -1,5 +1,5 @@
 /**
- * OpenClaw Control UI native plugin entry for Agent Booster (v1.5.4).
+ * OpenClaw Control UI native plugin entry for Agent Booster (v1.5.5).
  *
  * - Unified 3 modes: approval / supervision / progression (advisor merged into progression).
  * - Management page + persistent floating launcher icon & slide-over session review drawer.
@@ -507,10 +507,19 @@ function mountFloatingDrawer(host) {
   if (typeof document === "undefined" || !document.body) return () => {};
   let disposed = false;
   let open = false;
+  let minimized = false;
   let busy = false;
   let snapshot = null;
   let lastNudge = null;
   let activeSession = detectActiveSessionKey(host);
+
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      minimized = window.localStorage.getItem("ab-oc-fab-minimized") === "1";
+    }
+  } catch {
+    minimized = false;
+  }
 
   const existingFab = document.querySelector(".ab-oc-fab-root");
   if (existingFab) existingFab.remove();
@@ -518,16 +527,30 @@ function mountFloatingDrawer(host) {
   const wrapper = el("div", "ab-oc-fab-root");
   wrapper.setAttribute("data-plugin-id", PLUGIN_ID);
 
+  const fabGroup = el("div", "ab-oc-fab-group");
+  const minimizeBtn = el("button", "ab-oc-fab-minimize", "›");
+  minimizeBtn.type = "button";
+  minimizeBtn.title = "收起悬浮按钮到侧边";
+  minimizeBtn.setAttribute("aria-label", "收起悬浮按钮到侧边");
+
   const fab = el("button", "ab-oc-fab", "AB");
   fab.type = "button";
   fab.title = "Agent Booster 会话评审记录";
   fab.setAttribute("aria-label", "打开 Agent Booster 会话评审抽屉");
   const badge = el("span", "ab-oc-fab-badge");
   badge.hidden = true;
+  badge.style.display = "none";
   fab.append(badge);
+  fabGroup.append(minimizeBtn, fab);
+
+  const restoreTab = el("button", "ab-oc-fab-tab", "AB");
+  restoreTab.type = "button";
+  restoreTab.title = "展开 Agent Booster 悬浮按钮";
+  restoreTab.setAttribute("aria-label", "展开 Agent Booster 悬浮按钮");
 
   const drawer = el("aside", "ab-oc-drawer");
   drawer.hidden = true;
+  drawer.style.display = "none";
   drawer.setAttribute("aria-label", "Agent Booster 会话评审抽屉");
 
   const drawerHeader = el("div", "ab-oc-drawer-header");
@@ -538,8 +561,30 @@ function mountFloatingDrawer(host) {
 
   const drawerBody = el("div", "ab-oc-drawer-body");
   drawer.append(drawerHeader, drawerBody);
-  wrapper.append(drawer, fab);
+  wrapper.append(drawer, fabGroup, restoreTab);
   document.body.append(wrapper);
+
+  function syncVisibility() {
+    if (minimized) open = false;
+    drawer.hidden = !open;
+    drawer.style.display = open ? "flex" : "none";
+    fabGroup.hidden = minimized;
+    fabGroup.style.display = minimized ? "none" : "inline-flex";
+    restoreTab.hidden = !minimized;
+    restoreTab.style.display = minimized ? "block" : "none";
+  }
+
+  function setMinimized(next) {
+    minimized = Boolean(next);
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem("ab-oc-fab-minimized", minimized ? "1" : "0");
+      }
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    syncVisibility();
+  }
 
   function updateBadge() {
     const cfg = (snapshot && snapshot.config) || {};
@@ -548,11 +593,14 @@ function mountFloatingDrawer(host) {
     if (cfg.disabled) {
       badge.textContent = "!";
       badge.hidden = false;
+      badge.style.display = "inline-block";
     } else if (pending > 0) {
       badge.textContent = String(pending);
       badge.hidden = false;
+      badge.style.display = "inline-block";
     } else {
       badge.hidden = true;
+      badge.style.display = "none";
     }
   }
 
@@ -701,17 +749,33 @@ function mountFloatingDrawer(host) {
 
   fab.onclick = () => {
     open = !open;
-    drawer.hidden = !open;
+    syncVisibility();
     if (open) refresh();
   };
   closeBtn.onclick = () => {
     open = false;
-    drawer.hidden = true;
+    syncVisibility();
   };
+  minimizeBtn.onclick = () => setMinimized(true);
+  restoreTab.onclick = () => {
+    setMinimized(false);
+    open = true;
+    syncVisibility();
+    refresh();
+  };
+  const onKeyDown = (ev) => {
+    if (ev && ev.key === "Escape" && open) {
+      open = false;
+      syncVisibility();
+    }
+  };
+  document.addEventListener("keydown", onKeyDown);
 
+  syncVisibility();
   refresh();
   return () => {
     disposed = true;
+    document.removeEventListener("keydown", onKeyDown);
     wrapper.remove();
   };
 }
