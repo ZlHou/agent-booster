@@ -92,7 +92,36 @@ try {
   assert.equal(ksRes.skipped, true);
   assert.equal(ksRes.reason, "kill_switch_enabled");
 
-  console.log("PASS: DSH active review hooks, self-review exclusion, reviewModel, and kill-switch tests succeeded.");
+
+  // 9. Custom session constraint ("禁止: ...") blocks matching tool call in real time
+  await providedUi.setKillSwitch({ disabled: false });
+  await providedUi.setPolicy({ autoReview: true, enforceBeforeToolCall: true });
+  await providedUi.addSessionConstraint({ text: "禁止: secret_dir", layer: "session" });
+  const customBlocked = listeners.get("before_tool_call")[0]({
+    toolName: "bash",
+    sessionKey: "dsh-sess-1",
+    params: { command: "cat ./secret_dir/key.txt" },
+  });
+  assert.ok(customBlocked && customBlocked.block === true, "custom 禁止 constraint should block matching tool call");
+  assert.match(customBlocked.blockReason, /custom_constraint/);
+
+  // 10. resetRounds exposed on uiService
+  const resetRes = await providedUi.resetRounds();
+  assert.ok(resetRes && resetRes.roundResetAt, "resetRounds should set roundResetAt");
+
+
+  // 11. removeConstraint lifts custom block & clearExploration works
+  await providedUi.removeConstraint({ text: "禁止: secret_dir", layer: "session" });
+  const afterRemove = listeners.get("before_tool_call")[0]({
+    toolName: "bash",
+    sessionKey: "dsh-sess-1",
+    params: { command: "cat ./secret_dir/key.txt" },
+  });
+  assert.equal(afterRemove, undefined, "removing custom constraint should allow previously blocked command");
+  const clrExp = await providedUi.clearExploration({ sessionKey: "dsh-sess-1" });
+  assert.equal(clrExp.cleared, true);
+
+  console.log("PASS: DSH active review hooks, custom constraints, resetRounds, and kill-switch tests succeeded.");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
