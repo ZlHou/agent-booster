@@ -1,5 +1,5 @@
 /**
- * OpenClaw Control UI native plugin entry for Agent Booster (v1.5.5).
+ * OpenClaw Control UI native plugin entry for Agent Booster (v1.5.6).
  *
  * - Unified 3 modes: approval / supervision / progression (advisor merged into progression).
  * - Management page + persistent floating launcher icon & slide-over session review drawer.
@@ -16,6 +16,14 @@ const MODE_LABELS = {
 };
 const VALID_ENFORCEMENTS = ["enforce", "audit"];
 const LAYERS = ["system", "project", "session", "conversation"];
+const REVIEW_MODEL_PRESETS = [
+  { id: "", label: "跟随宿主默认模型" },
+  { id: "deepseek-reasoner", label: "deepseek-reasoner" },
+  { id: "deepseek-chat", label: "deepseek-chat" },
+  { id: "claude-sonnet-4-6", label: "claude-sonnet-4-6" },
+  { id: "gpt-5.4", label: "gpt-5.4" },
+  { id: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -503,6 +511,38 @@ function mountManagementPage(container, context) {
  * Floating bottom-right launcher button + slide-over session review drawer.
  * Displays review records scoped to the active session and triggers auto-reply nudges.
  */
+function createShieldIconSvg() {
+  if (typeof document === "undefined" || typeof document.createElementNS !== "function") {
+    return null;
+  }
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "22");
+  svg.setAttribute("height", "22");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const shield = document.createElementNS(NS, "path");
+  shield.setAttribute("d", "M12 2.5L4.5 5.8v5.9c0 4.8 3.2 9.1 7.5 10.3 4.3-1.2 7.5-5.5 7.5-10.3V5.8L12 2.5z");
+  shield.setAttribute("stroke", "currentColor");
+  shield.setAttribute("stroke-width", "1.9");
+  shield.setAttribute("stroke-linejoin", "round");
+  const bolt = document.createElementNS(NS, "path");
+  bolt.setAttribute("d", "M12.9 7.2L8.9 13h3.2l-1 4.1 4-5.8h-3.2l1-4.1z");
+  bolt.setAttribute("fill", "currentColor");
+  svg.append(shield, bolt);
+  return svg;
+}
+
+function decisionBadgeClass(decision) {
+  const v = String(decision || "").toLowerCase();
+  if (v === "allow" || v === "approve" || v === "pass") return "ab-oc-badge ab-oc-badge-allow";
+  if (v === "deny" || v === "block" || v === "reject" || v === "critical") return "ab-oc-badge ab-oc-badge-deny";
+  if (v === "warn" || v === "warning" || v === "defer" || v === "ask" || v === "high") return "ab-oc-badge ab-oc-badge-warn";
+  if (v === "info" || v === "audit") return "ab-oc-badge ab-oc-badge-info";
+  return "ab-oc-badge";
+}
+
 function mountFloatingDrawer(host) {
   if (typeof document === "undefined" || !document.body) return () => {};
   let disposed = false;
@@ -511,6 +551,8 @@ function mountFloatingDrawer(host) {
   let busy = false;
   let snapshot = null;
   let lastNudge = null;
+  let liveMessage = "";
+  let liveTimer = null;
   let activeSession = detectActiveSessionKey(host);
 
   try {
@@ -526,6 +568,8 @@ function mountFloatingDrawer(host) {
 
   const wrapper = el("div", "ab-oc-fab-root");
   wrapper.setAttribute("data-plugin-id", PLUGIN_ID);
+  wrapper.setAttribute("data-anchor-x", "right");
+  wrapper.setAttribute("data-anchor-y", "bottom");
 
   const fabGroup = el("div", "ab-oc-fab-group");
   const minimizeBtn = el("button", "ab-oc-fab-minimize", "›");
@@ -533,13 +577,26 @@ function mountFloatingDrawer(host) {
   minimizeBtn.title = "收起悬浮按钮到侧边";
   minimizeBtn.setAttribute("aria-label", "收起悬浮按钮到侧边");
 
-  const fab = el("button", "ab-oc-fab", "AB");
+  const fab = el("button", "ab-oc-fab");
   fab.type = "button";
-  fab.title = "Agent Booster 会话评审记录";
-  fab.setAttribute("aria-label", "打开 Agent Booster 会话评审抽屉");
+  fab.title = "Agent Booster 会话评审（拖动调整位置，双击复位，Shift+方向键微调）";
+  fab.setAttribute("aria-label", "打开 Agent Booster 会话评审面板");
+  fab.setAttribute("aria-haspopup", "dialog");
+  fab.setAttribute("aria-expanded", "false");
+  fab.setAttribute("aria-controls", "ab-oc-drawer");
+  const svgIcon = createShieldIconSvg();
+  if (svgIcon) fab.append(svgIcon);
+  else fab.textContent = "AB";
+
+  const statusDot = el("span", "ab-oc-fab-status-dot");
+  statusDot.setAttribute("aria-hidden", "true");
+  statusDot.setAttribute("data-state", "active");
+  fab.append(statusDot);
+
   const badge = el("span", "ab-oc-fab-badge");
   badge.hidden = true;
   badge.style.display = "none";
+  badge.setAttribute("aria-hidden", "true");
   fab.append(badge);
   fabGroup.append(minimizeBtn, fab);
 
@@ -549,29 +606,78 @@ function mountFloatingDrawer(host) {
   restoreTab.setAttribute("aria-label", "展开 Agent Booster 悬浮按钮");
 
   const drawer = el("aside", "ab-oc-drawer");
+  drawer.id = "ab-oc-drawer";
   drawer.hidden = true;
   drawer.style.display = "none";
-  drawer.setAttribute("aria-label", "Agent Booster 会话评审抽屉");
+  drawer.setAttribute("role", "dialog");
+  drawer.setAttribute("aria-modal", "false");
+  drawer.setAttribute("aria-labelledby", "ab-oc-drawer-title");
 
   const drawerHeader = el("div", "ab-oc-drawer-header");
-  drawerHeader.append(el("strong", "ab-oc-drawer-title", "会话评审记录"));
-  const closeBtn = el("button", "ab-oc-btn", "收起");
+  const headingWrap = el("div", "ab-oc-drawer-heading");
+  const titleEl = el("h2", "ab-oc-drawer-title", "Agent Booster 评审");
+  titleEl.id = "ab-oc-drawer-title";
+  headingWrap.append(titleEl);
+  const modePill = el("span", "ab-oc-badge ab-oc-badge-info", "progression");
+  headingWrap.append(modePill);
+  const closeBtn = el("button", "ab-oc-btn ab-oc-btn-ghost", "收起");
   closeBtn.type = "button";
-  drawerHeader.append(closeBtn);
+  closeBtn.setAttribute("aria-label", "关闭评审面板");
+  drawerHeader.append(headingWrap, closeBtn);
+
+  const liveBar = el("div", "ab-oc-live-status");
+  liveBar.setAttribute("role", "status");
+  liveBar.setAttribute("aria-live", "polite");
+  liveBar.hidden = true;
 
   const drawerBody = el("div", "ab-oc-drawer-body");
   drawer.append(drawerHeader, drawerBody);
   wrapper.append(drawer, fabGroup, restoreTab);
   document.body.append(wrapper);
 
-  function syncVisibility() {
+  function announce(msg) {
+    liveMessage = String(msg || "");
+    if (liveTimer) clearTimeout(liveTimer);
+    if (!liveMessage) {
+      liveBar.hidden = true;
+      liveBar.textContent = "";
+      return;
+    }
+    liveBar.textContent = liveMessage;
+    liveBar.hidden = false;
+    liveTimer = setTimeout(() => {
+      if (disposed) return;
+      liveMessage = "";
+      liveBar.hidden = true;
+      liveBar.textContent = "";
+    }, 2600);
+  }
+
+  function updateAnchorAttrs() {
+    const vw = typeof window !== "undefined" ? window.innerWidth || 1280 : 1280;
+    const vh = typeof window !== "undefined" ? window.innerHeight || 720 : 720;
+    const rect = fabGroup.getBoundingClientRect ? fabGroup.getBoundingClientRect() : null;
+    if (!rect || (!rect.left && !rect.top && !rect.right && !rect.bottom)) return;
+    const cx = rect.left + (rect.width || 0) / 2;
+    const cy = rect.top + (rect.height || 0) / 2;
+    wrapper.setAttribute("data-anchor-x", cx < vw / 2 ? "left" : "right");
+    wrapper.setAttribute("data-anchor-y", cy < vh / 2 ? "top" : "bottom");
+  }
+
+  function syncVisibility(restoreFocus = false) {
     if (minimized) open = false;
     drawer.hidden = !open;
     drawer.style.display = open ? "flex" : "none";
+    fab.setAttribute("aria-expanded", open ? "true" : "false");
     fabGroup.hidden = minimized;
     fabGroup.style.display = minimized ? "none" : "inline-flex";
     restoreTab.hidden = !minimized;
     restoreTab.style.display = minimized ? "block" : "none";
+    if (open) updateAnchorAttrs();
+    if (restoreFocus) {
+      const target = minimized ? restoreTab : fab;
+      if (target && typeof target.focus === "function") target.focus();
+    }
   }
 
   function setMinimized(next) {
@@ -583,22 +689,26 @@ function mountFloatingDrawer(host) {
     } catch {
       // Ignore storage failures in restricted contexts.
     }
-    syncVisibility();
+    syncVisibility(true);
   }
 
   function updateBadge() {
     const cfg = (snapshot && snapshot.config) || {};
     const queueItems = (snapshot && snapshot.queue && snapshot.queue.items) || [];
     const pending = queueItems.filter((item) => item.status === "pending").length;
+    modePill.textContent = cfg.mode || "progression";
     if (cfg.disabled) {
+      statusDot.setAttribute("data-state", "paused");
       badge.textContent = "!";
       badge.hidden = false;
       badge.style.display = "inline-block";
     } else if (pending > 0) {
+      statusDot.setAttribute("data-state", cfg.enforcement === "audit" ? "audit" : "active");
       badge.textContent = String(pending);
       badge.hidden = false;
       badge.style.display = "inline-block";
     } else {
+      statusDot.setAttribute("data-state", cfg.enforcement === "audit" ? "audit" : "active");
       badge.hidden = true;
       badge.style.display = "none";
     }
@@ -628,6 +738,7 @@ function mountFloatingDrawer(host) {
 
   function renderDrawer() {
     drawerBody.textContent = "";
+    drawerBody.append(liveBar);
     const cfg = (snapshot && snapshot.config) || {};
     const writable = canWrite(host);
 
@@ -651,10 +762,135 @@ function mountFloatingDrawer(host) {
     sessRow.append(sessSelect);
     drawerBody.append(sessRow);
 
-    const metaRow = el("div", "ab-oc-drawer-meta");
-    metaRow.append(el("span", "ab-oc-badge", `模式：${cfg.disabled ? "已急停" : cfg.mode || "-"}`));
-    metaRow.append(el("span", "ab-oc-badge", `自动驱动：${cfg.autoDrive === false ? "关" : "开"}`));
-    drawerBody.append(metaRow);
+    const ctrlSection = el("div", "ab-oc-drawer-section");
+    const ctrlGrid = el("div", "ab-oc-drawer-grid");
+
+    const modeField = el("label", "ab-oc-field");
+    modeField.append(el("span", "ab-oc-field-label", "运行模式"));
+    const modeSel = el("select", "ab-oc-select");
+    modeSel.disabled = busy || !writable;
+    for (const m of VALID_MODES) {
+      const opt = el("option", "", MODE_LABELS[m] || m);
+      opt.value = m;
+      if (cfg.mode === m) opt.selected = true;
+      modeSel.append(opt);
+    }
+    modeSel.onchange = async () => {
+      const client = getRpcClient(host);
+      if (!client) return;
+      await client.request("agent-booster.mode.set", { mode: modeSel.value });
+      announce(`已切换模式为 ${modeSel.value}`);
+      notify(host, `已切换模式为 ${modeSel.value}`, "info");
+      await refresh();
+    };
+    modeField.append(modeSel);
+
+    const enfField = el("label", "ab-oc-field");
+    enfField.append(el("span", "ab-oc-field-label", "执行策略"));
+    const enfSel = el("select", "ab-oc-select");
+    enfSel.disabled = busy || !writable;
+    for (const e of VALID_ENFORCEMENTS) {
+      const opt = el("option", "", e === "enforce" ? "enforce（拦截）" : "audit（仅记录）");
+      opt.value = e;
+      if (cfg.enforcement === e) opt.selected = true;
+      enfSel.append(opt);
+    }
+    enfSel.onchange = async () => {
+      const client = getRpcClient(host);
+      if (!client) return;
+      await client.request("agent-booster.enforcement.set", { enforcement: enfSel.value });
+      announce(`已切换策略为 ${enfSel.value}`);
+      notify(host, `已切换执行策略为 ${enfSel.value}`, "info");
+      await refresh();
+    };
+    enfField.append(enfSel);
+    ctrlGrid.append(modeField, enfField);
+    ctrlSection.append(ctrlGrid);
+
+    const modelField = el("label", "ab-oc-field");
+    modelField.append(el("span", "ab-oc-field-label", "评审所用模型"));
+    const modelSel = el("select", "ab-oc-select");
+    modelSel.disabled = busy || !writable;
+    const currentModel = cfg.reviewModel || "";
+    const presetIds = new Set(REVIEW_MODEL_PRESETS.map((p) => p.id));
+    for (const p of REVIEW_MODEL_PRESETS) {
+      const opt = el("option", "", p.label);
+      opt.value = p.id;
+      if (currentModel === p.id) opt.selected = true;
+      modelSel.append(opt);
+    }
+    if (currentModel && !presetIds.has(currentModel)) {
+      const customOpt = el("option", "", `自定义：${currentModel}`);
+      customOpt.value = currentModel;
+      customOpt.selected = true;
+      modelSel.append(customOpt);
+    }
+    modelSel.onchange = async () => {
+      const client = getRpcClient(host);
+      if (!client) return;
+      await client.request("agent-booster.policy.set", { reviewModel: modelSel.value });
+      const msg = modelSel.value ? `评审模型已设为 ${modelSel.value}` : "评审模型已改为跟随宿主默认";
+      announce(msg);
+      notify(host, msg, "info");
+      await refresh();
+    };
+    const modelRow = el("div", "ab-oc-model-row");
+    const customModelInput = el("input", "ab-oc-input");
+    customModelInput.type = "text";
+    customModelInput.placeholder = "自定义模型 ID（留空跟随默认）";
+    customModelInput.setAttribute("aria-label", "自定义评审模型 ID");
+    customModelInput.value = currentModel;
+    customModelInput.disabled = busy || !writable;
+    const saveModelBtn = el("button", "ab-oc-btn", "应用");
+    saveModelBtn.type = "button";
+    saveModelBtn.disabled = busy || !writable;
+    saveModelBtn.onclick = async () => {
+      const client = getRpcClient(host);
+      if (!client) return;
+      await client.request("agent-booster.policy.set", { reviewModel: customModelInput.value.trim() });
+      announce("评审模型已更新");
+      notify(host, "评审模型已更新", "info");
+      await refresh();
+    };
+    modelRow.append(customModelInput, saveModelBtn);
+    modelField.append(modelSel, modelRow);
+    ctrlSection.append(modelField);
+
+    const toggleGrid = el("div", "ab-oc-drawer-toggles");
+    for (const [key, label, value, isKill] of [
+      ["autoDrive", "自动回复驱动", cfg.autoDrive !== false, false],
+      ["autoReview", "主动介入评审", cfg.autoReview !== false, false],
+      ["injectInfo", "注入 info 提示", Boolean(cfg.injectInfo), false],
+      ["enforceBeforeToolCall", "工具前拦截门禁", Boolean(cfg.enforceBeforeToolCall), false],
+      ["disabled", "急停开关", Boolean(cfg.disabled), true],
+    ]) {
+      const wrap = el("label", "ab-oc-toggle");
+      wrap.append(el("span", "", label));
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.className = isKill ? "ab-oc-switch ab-oc-switch-danger" : "ab-oc-switch";
+      chk.checked = value;
+      chk.disabled = busy || !writable;
+      chk.setAttribute("role", "switch");
+      chk.setAttribute("aria-checked", value ? "true" : "false");
+      chk.onchange = async () => {
+        const client = getRpcClient(host);
+        if (!client) return;
+        chk.setAttribute("aria-checked", chk.checked ? "true" : "false");
+        if (isKill) {
+          await client.request("agent-booster.kill-switch.set", { disabled: chk.checked });
+          announce(chk.checked ? "已开启急停暂停" : "已恢复评审运行");
+        } else {
+          await client.request("agent-booster.policy.set", { [key]: chk.checked });
+          announce(`${label}已${chk.checked ? "开启" : "关闭"}`);
+        }
+        await refresh();
+      };
+      wrap.append(chk);
+      toggleGrid.append(wrap);
+    }
+    ctrlSection.append(toggleGrid);
+    drawerBody.append(ctrlSection);
 
     const actionRow = el("div", "ab-oc-btn-row");
     const nudgeBtn = el("button", "ab-oc-btn ab-oc-btn-primary", "触发自动回复推进");
@@ -669,10 +905,14 @@ function mountFloatingDrawer(host) {
         lastNudge = await client.request("agent-booster.session.nudge", {
           sessionKey: activeSession || undefined,
         });
-        notify(host, lastNudge.sent ? "已向会话发送推进指令" : `已生成推进指令（${lastNudge.reason}）`, "info");
+        const msg = lastNudge.sent ? "已向会话发送推进指令" : `已生成推进指令（${lastNudge.reason}）`;
+        announce(msg);
+        notify(host, msg, "info");
         await refresh();
       } catch (err) {
-        notify(host, `推进失败：${err && err.message ? err.message : String(err)}`, "error");
+        const msg = `推进失败：${err && err.message ? err.message : String(err)}`;
+        announce(msg);
+        notify(host, msg, "error");
       } finally {
         busy = false;
         if (!disposed) renderDrawer();
@@ -680,7 +920,10 @@ function mountFloatingDrawer(host) {
     };
     const refreshBtn = el("button", "ab-oc-btn", "刷新");
     refreshBtn.type = "button";
-    refreshBtn.onclick = refresh;
+    refreshBtn.onclick = () => {
+      announce("正在刷新评审记录…");
+      refresh();
+    };
     actionRow.append(nudgeBtn, refreshBtn);
     drawerBody.append(actionRow);
 
@@ -690,7 +933,10 @@ function mountFloatingDrawer(host) {
       box.append(el("p", "ab-oc-muted", lastNudge.message));
       const copyBtn = el("button", "ab-oc-btn", "复制指令");
       copyBtn.type = "button";
-      copyBtn.onclick = () => copyTextSafe(lastNudge.message);
+      copyBtn.onclick = async () => {
+        await copyTextSafe(lastNudge.message);
+        announce("已复制推进指令");
+      };
       box.append(copyBtn);
       drawerBody.append(box);
     }
@@ -720,6 +966,7 @@ function mountFloatingDrawer(host) {
               status,
               reason: `Resolved via floating drawer (${status})`,
             });
+            announce(`已将裁决项标记为${label}`);
             await refresh();
           };
           btns.append(btn);
@@ -737,45 +984,190 @@ function mountFloatingDrawer(host) {
       for (const rec of entries.slice(0, 20)) {
         const row = el("article", "ab-oc-list-item");
         const meta = el("div", "ab-oc-list-meta");
-        meta.append(el("strong", "", `${rec.decision || "-"} / ${rec.action || "-"}`));
-        meta.append(el("span", "ab-oc-badge", rec.severity || rec.riskLevel || "-"));
+        const decisionPill = el("span", decisionBadgeClass(rec.decision), `${rec.decision || "-"} / ${rec.action || "-"}`);
+        const sevPill = el("span", decisionBadgeClass(rec.severity || rec.riskLevel), rec.severity || rec.riskLevel || "-");
+        meta.append(decisionPill, sevPill);
         row.append(meta);
         const summary = rec.advisorSummary || rec.guardianSummary || rec.toolName || "";
         if (summary) row.append(el("p", "ab-oc-muted", summary));
         drawerBody.append(row);
       }
     }
+
+    drawerBody.append(el("p", "ab-oc-drawer-hint", "提示：按 Esc 关闭 · 拖动图标调整位置 · 双击复位"));
   }
 
+  // --- Draggable floating position (pointer capture + viewport clamp + anchor flip + localStorage) ---
+  let dragState = null;
+  let suppressNextClick = false;
+  function resetPos() {
+    wrapper.style.left = "";
+    wrapper.style.top = "";
+    wrapper.style.right = "20px";
+    wrapper.style.bottom = "20px";
+    wrapper.setAttribute("data-anchor-x", "right");
+    wrapper.setAttribute("data-anchor-y", "bottom");
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.removeItem("ab-oc-fab-pos");
+      }
+    } catch {
+      // Ignore storage error.
+    }
+    announce("已重置悬浮图标位置");
+  }
+  function clampAndApplyPos(left, top) {
+    const vw = typeof window !== "undefined" ? window.innerWidth || 1280 : 1280;
+    const vh = typeof window !== "undefined" ? window.innerHeight || 720 : 720;
+    const rect = wrapper.getBoundingClientRect ? wrapper.getBoundingClientRect() : { width: 80, height: 50 };
+    const w = Math.max(rect.width || 80, 48);
+    const h = Math.max(rect.height || 50, 48);
+    const maxL = Math.max(8, vw - w - 8);
+    const maxT = Math.max(8, vh - h - 8);
+    const clampedL = Math.min(Math.max(8, Math.round(left)), maxL);
+    const clampedT = Math.min(Math.max(8, Math.round(top)), maxT);
+    wrapper.style.left = `${clampedL}px`;
+    wrapper.style.top = `${clampedT}px`;
+    wrapper.style.right = "auto";
+    wrapper.style.bottom = "auto";
+    updateAnchorAttrs();
+    return { left: clampedL, top: clampedT };
+  }
+  function loadSavedPos() {
+    try {
+      if (typeof window === "undefined" || !window.localStorage) return;
+      const raw = window.localStorage.getItem("ab-oc-fab-pos");
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) {
+        clampAndApplyPos(parsed.left, parsed.top);
+      }
+    } catch {
+      // Ignore corrupt saved position.
+    }
+  }
+  function savePos(pos) {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem("ab-oc-fab-pos", JSON.stringify(pos));
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  const onPointerMove = (ev) => {
+    if (!dragState) return;
+    const dx = ev.clientX - dragState.startX;
+    const dy = ev.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dx, dy) > 6) {
+      dragState.moved = true;
+      fab.setAttribute("data-dragging", "true");
+    }
+    if (dragState.moved) {
+      dragState.lastPos = clampAndApplyPos(dragState.origLeft + dx, dragState.origTop + dy);
+    }
+  };
+  const endDrag = (ev) => {
+    if (!dragState) return;
+    if (dragState.pointerId != null && typeof fab.releasePointerCapture === "function") {
+      try { fab.releasePointerCapture(dragState.pointerId); } catch {}
+    }
+    fab.removeAttribute("data-dragging");
+    if (dragState.moved) {
+      suppressNextClick = true;
+      if (dragState.lastPos) savePos(dragState.lastPos);
+    }
+    dragState = null;
+  };
+  fab.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    const rect = wrapper.getBoundingClientRect();
+    dragState = {
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      moved: false,
+      lastPos: null,
+    };
+    if (ev.pointerId != null && typeof fab.setPointerCapture === "function") {
+      try { fab.setPointerCapture(ev.pointerId); } catch {}
+    }
+  });
+  fab.addEventListener("dblclick", (ev) => {
+    ev.preventDefault();
+    resetPos();
+  });
+  fab.addEventListener("keydown", (ev) => {
+    if (!ev || !ev.shiftKey) return;
+    const step = 16;
+    const rect = wrapper.getBoundingClientRect ? wrapper.getBoundingClientRect() : null;
+    if (!rect) return;
+    let nx = rect.left;
+    let ny = rect.top;
+    if (ev.key === "ArrowLeft") nx -= step;
+    else if (ev.key === "ArrowRight") nx += step;
+    else if (ev.key === "ArrowUp") ny -= step;
+    else if (ev.key === "ArrowDown") ny += step;
+    else return;
+    ev.preventDefault();
+    savePos(clampAndApplyPos(nx, ny));
+  });
+  document.addEventListener("pointermove", onPointerMove);
+  document.addEventListener("pointerup", endDrag);
+  document.addEventListener("pointercancel", endDrag);
+  const onResize = () => {
+    if (wrapper.style.left && wrapper.style.top) {
+      clampAndApplyPos(parseFloat(wrapper.style.left) || 8, parseFloat(wrapper.style.top) || 8);
+    } else {
+      updateAnchorAttrs();
+    }
+  };
+  if (typeof window !== "undefined") window.addEventListener("resize", onResize);
+
   fab.onclick = () => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
     open = !open;
-    syncVisibility();
-    if (open) refresh();
+    syncVisibility(false);
+    if (open) {
+      refresh();
+      if (typeof closeBtn.focus === "function") closeBtn.focus();
+    }
   };
   closeBtn.onclick = () => {
     open = false;
-    syncVisibility();
+    syncVisibility(true);
   };
   minimizeBtn.onclick = () => setMinimized(true);
   restoreTab.onclick = () => {
     setMinimized(false);
     open = true;
-    syncVisibility();
+    syncVisibility(false);
     refresh();
   };
   const onKeyDown = (ev) => {
     if (ev && ev.key === "Escape" && open) {
       open = false;
-      syncVisibility();
+      syncVisibility(true);
     }
   };
   document.addEventListener("keydown", onKeyDown);
 
-  syncVisibility();
+  syncVisibility(false);
+  loadSavedPos();
   refresh();
   return () => {
     disposed = true;
+    if (liveTimer) clearTimeout(liveTimer);
     document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("pointermove", onPointerMove);
+    document.removeEventListener("pointerup", endDrag);
+    document.removeEventListener("pointercancel", endDrag);
+    if (typeof window !== "undefined") window.removeEventListener("resize", onResize);
     wrapper.remove();
   };
 }
