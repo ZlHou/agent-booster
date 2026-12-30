@@ -121,7 +121,39 @@ try {
   const clrExp = await providedUi.clearExploration({ sessionKey: "dsh-sess-1" });
   assert.equal(clrExp.cleared, true);
 
-  console.log("PASS: DSH active review hooks, custom constraints, resetRounds, and kill-switch tests succeeded.");
+  // 12. Cordis 4 strict-proxy regression: accessing ctx.config without inject must NOT throw in getSnapshot()
+  let strictUi = null;
+  const strictTarget = {
+    skills: { registerProvider: () => {} },
+    on: () => {},
+    provide(name, svc) {
+      if (name === "agentBoosterUi") strictUi = svc;
+    },
+    get(name) {
+      if (name === "config") throw new Error('cannot get property "config" without inject');
+      return null;
+    },
+  };
+  const strictCtx = new Proxy(strictTarget, {
+    get(target, prop, receiver) {
+      if (prop === "config") {
+        throw new Error('cannot get property "config" without inject');
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  const strictDir = mkdtempSync(join(tmpdir(), "ab-dsh-strict-"));
+  try {
+    apply(strictCtx, { stateDir: strictDir, defaultMode: "progression" });
+    assert.ok(strictUi, "strictUi should be provided");
+    const strictSnap = await strictUi.getSnapshot({ sessionKey: "strict-sess" });
+    assert.equal(strictSnap.config.mode, "progression");
+    assert.ok(Array.isArray(strictSnap.availableModels), "availableModels should still be an array");
+  } finally {
+    rmSync(strictDir, { recursive: true, force: true });
+  }
+
+  console.log("PASS: DSH active review hooks, custom constraints, resetRounds, Cordis strict-proxy config guard, and kill-switch tests succeeded.");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
