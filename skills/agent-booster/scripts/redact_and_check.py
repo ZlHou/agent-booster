@@ -86,7 +86,17 @@ VALID_ACTIONS = {
 }
 VALID_RISK_LEVELS = {"low", "medium", "high"}
 VALID_SEVERITIES = {"info", "nit", "concern", "blocker"}
-VALID_MODES = {"approval", "supervision", "progression", "advisor"}
+VALID_MODES = {"approval", "supervision", "progression"}
+LEGACY_MODE_ALIASES = {"advisor": "progression"}
+
+
+def normalize_mode(mode: str | None) -> str | None:
+    if not isinstance(mode, str):
+        return None
+    cleaned = mode.strip()
+    if cleaned in VALID_MODES:
+        return cleaned
+    return LEGACY_MODE_ALIASES.get(cleaned)
 VALID_ENFORCEMENTS = {"enforce", "audit"}
 VALID_REVIEWER_PATHS = {"inline", "subagent", "advisor", "rule", "delivery"}
 SUMMARY_MAX_CHARS = 120
@@ -414,8 +424,11 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_log(args: argparse.Namespace) -> int:
-    if args.mode is not None and args.mode not in VALID_MODES:
-        return fail_validate(f"mode must be one of {sorted(VALID_MODES)}")
+    if args.mode is not None:
+        normalized_mode = normalize_mode(args.mode)
+        if normalized_mode is None:
+            return fail_validate(f"mode must be one of {sorted(VALID_MODES)} (legacy alias: advisor)")
+        args.mode = normalized_mode
     if args.reviewer_path is not None and args.reviewer_path not in VALID_REVIEWER_PATHS:
         return fail_validate(f"reviewer-path must be one of {sorted(VALID_REVIEWER_PATHS)}")
     if args.enforcement is not None and args.enforcement not in VALID_ENFORCEMENTS:
@@ -577,7 +590,7 @@ def read_config(config_path: Path) -> dict[str, Any]:
         return {"mode": DEFAULT_MODE, "enforcement": DEFAULT_ENFORCEMENT, "maxRounds": DEFAULT_MAX_ROUNDS}
     if not isinstance(data, dict):
         return {"mode": DEFAULT_MODE, "enforcement": DEFAULT_ENFORCEMENT, "maxRounds": DEFAULT_MAX_ROUNDS}
-    mode = data.get("mode") if data.get("mode") in VALID_MODES else DEFAULT_MODE
+    mode = normalize_mode(data.get("mode")) or DEFAULT_MODE
     enforcement = (
         data.get("enforcement") if data.get("enforcement") in VALID_ENFORCEMENTS else DEFAULT_ENFORCEMENT
     )
@@ -629,8 +642,10 @@ def cmd_mode(args: argparse.Namespace) -> int:
 
 
 def cmd_set_mode(args: argparse.Namespace) -> int:
-    if args.mode not in VALID_MODES:
-        return fail_validate(f"mode must be one of {sorted(VALID_MODES)}")
+    normalized_mode = normalize_mode(args.mode)
+    if normalized_mode is None:
+        return fail_validate(f"mode must be one of {sorted(VALID_MODES)} (legacy alias: advisor)")
+    args.mode = normalized_mode
     if args.enforcement is not None and args.enforcement not in VALID_ENFORCEMENTS:
         return fail_validate(f"enforcement must be one of {sorted(VALID_ENFORCEMENTS)}")
 
@@ -778,7 +793,7 @@ def main() -> int:
 
     p_set_mode = sub.add_parser("set-mode", help="Atomically switch active mode/enforcement in local JSON config file")
     p_set_mode.add_argument("--config", required=True, help="Local JSON config file path")
-    p_set_mode.add_argument("--mode", required=True, choices=sorted(VALID_MODES))
+    p_set_mode.add_argument("--mode", required=True, choices=sorted(VALID_MODES | set(LEGACY_MODE_ALIASES.keys())))
     p_set_mode.add_argument("--enforcement", default=None, choices=sorted(VALID_ENFORCEMENTS))
     p_set_mode.set_defaults(func=cmd_set_mode)
 
