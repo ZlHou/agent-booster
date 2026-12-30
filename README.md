@@ -6,7 +6,7 @@
   中文 | <a href="README.en.md">English</a>
 </p>
 
-<h1 align="center">自动评审推进器（Agent Booster v1.5.0）</h1>
+<h1 align="center">自动评审推进器（Agent Booster v1.5.8）</h1>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-booster-review"><img src="https://img.shields.io/npm/v/agent-booster-review?style=flat-square&color=0969da" alt="npm version" height="20" /></a>
@@ -18,7 +18,7 @@
   <a href="https://dsh-plugin.org/plugins/zlhou/agent-booster"><img src="https://dsh-plugin.org/badges/listed.svg" alt="Listed on dsh-plugin.org" height="20" /></a>
 </p>
 
-只读、失败关闭的多轮**安全评审与自主推进**插件 / Agent Skill（零运行时依赖）。灵感来自 [PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review)，内置**持续会话评审（`advisor` 模式）**、风险规则分流（`never` / `human` / `ai`）、秘密脱敏、追问与修订闭环、假进度空转催办（`nudge_continue`）、延迟人工裁决批量汇总、离线 JSONL 审计日志以及**内建管理台与 DSH Web UI 服务骨架**。
+只读、失败关闭的多轮**安全评审与自主推进**插件 / Agent Skill（零运行时依赖）。灵感来自 [PerryLink/dsh-auto-review](https://github.com/PerryLink/dsh-auto-review)，统一为三大核心模式（`approval` / `supervision` / `progression`，原 `advisor` 持续会话评审已并入 `progression`），内置风险规则分流（`never` / `human` / `ai`）、秘密脱敏、追问与修订闭环、多路线探索推进（`explore_all` → `explore_remaining` → `converge_best`）、假进度空转催办（`nudge_continue`）、延迟人工裁决批量汇总、离线 SHA-256 哈希链审计日志，以及 **DSH Web UI / OpenClaw 原生 Control UI 悬浮评审面板**。
 
 **同时兼容**：DeepSeek Harness (**DSH**)、**OpenClaw**、**Claude Code**、**Codex**、**Antigravity (`agy`)**、**OpenCode**。
 
@@ -30,9 +30,9 @@
 | **支持 Profile（Supported Profiles）** | 支持任意挂载 `ctx.skills` 服务的 DSH profile（如 `web`、`headless`、`default` / 自定义 profile） |
 | **许可证（License）** | [MIT](LICENSE) |
 | **安全与依赖** | **0 运行时依赖**、无安装期构建脚本、无压缩/混淆代码、npm 发布启用 **OIDC + Provenance** |
-| **权限边界（Permissions）** | - 技能注册路径：仅注册静态技能说明，**无网络请求、无子进程调用、无环境变量读取**<br>- 可选本地状态与管理台（`lib/store.js` / `bin/preview-server.mjs` / `redact_and_check.py`）：仅读写 `.agent-booster/`（或用户显式指定路径）下的 `config.json`、`constraints.json`、`queue.json`、`audit.jsonl`，预览服务仅绑定 `127.0.0.1` |
-| **管理台（Management UI）** | 内置 `lib/client.js`（DSH Web Client 插件）+ `ui/index.html` + `bin/preview-server.mjs`，支持模式切换、四层约束编辑、延迟人工裁决队列与 JSONL 审计日志查看 |
-| **兼容性说明（Compatibility）** | - DSH：原生 `cordis.patch.yml` + `dsh.client`、`lib/index.js`（`ctx.skills.registerProvider` / `register` 回退 + 可选 `agentBoosterUi` 与 HTTP `/api/agent-booster/*` 路由）及 `lib/client.js`（`window.__ModuleLoader__` 自动适配 `settings.section` / `settings.plugins.tab` / `settings.plugin.item`）<br>- OpenClaw：原生 `openclaw.plugin.json` 与 `lib/openclaw.js`（`skills: ["./skills"]`）<br>- 辅助脚本与管理台：兼容 Windows / Linux / macOS，纯标准库 Python / Node 18+ |
+| **权限边界（Permissions）** | - 技能注册路径：仅注册静态技能说明，**无网络请求、无子进程调用、无环境变量读取**<br>- 可选本地状态与管理台（`lib/store.js` / `bin/preview-server.mjs` / `redact_and_check.py`）：仅读写 `.agent-booster/`（或用户显式指定路径）下的 `config.json`、`constraints.json`、`queue.json`、`exploration.json`、`audit.jsonl`，预览服务仅绑定 `127.0.0.1` |
+| **管理台（Management UI）** | 内置 `lib/client.js`（DSH Web Client 插件与悬浮评审抽屉）、`src/openclaw-control-ui.js`（OpenClaw Control UI 页面与悬浮评审抽屉）、`ui/index.html` 与 `bin/preview-server.mjs`，支持模式切换、四层约束与实时 `禁止: ...` 编辑、模型选择、多路线探索控制、延迟人工裁决队列与 SHA-256 哈希链审计日志查看 |
+| **兼容性说明（Compatibility）** | - DSH：原生 `cordis.patch.yml` + `dsh.client`、`lib/index.js`（保持 `export const inject = ["skills"]`，`safeGetHostConfig(ctx)` 兼容 Cordis 4 严格代理，支持可选 `agentBoosterUi`、HTTP `/api/agent-booster/*` 路由及 `lib/advisor-llm.js` / `lib/harness-models.js`）与 `lib/client.js`（`window.__ModuleLoader__` 自动适配 `settings.section` / `settings.plugins.tab` / `settings.plugin.item`）<br>- OpenClaw：原生 `openclaw.plugin.json`、`lib/openclaw.js`（`skills: ["./skills"]`）与 `dist/control-ui/` 构建产物<br>- 辅助脚本与管理台：兼容 Windows / Linux / macOS，纯标准库 Python / Node 18+ |
 
 ## 安装方式
 
@@ -57,9 +57,9 @@ openclaw plugins install npm:agent-booster-review
 npm install agent-booster-review
 ```
 
-## 内建管理台（v1.5.0：DSH 0.2.x–0.4.x 多版本兼容）
+## 内建管理台与悬浮评审面板（v1.5.8）
 
-直接运行以下命令即可在本机打开管理台（仅监听 `127.0.0.1`，不对外网开放）：
+直接运行以下命令即可在本机打开独立管理台（仅监听 `127.0.0.1`，不对外网开放）：
 
 ```bash
 npm run ui:preview
@@ -67,21 +67,24 @@ npm run ui:preview
 # AGENT_BOOSTER_STATE_DIR=.agent-booster AGENT_BOOSTER_UI_PORT=4780 npm run ui:preview
 ```
 
-管理台包含四个模块，与 CLI 共享同一套 `.agent-booster/` 原子落盘文件：
-- **模式切换**：一键在 `approval` / `supervision` / `progression` / `advisor` 间切换（临时文件 + `fsync` + 原子替换）。
-- **四层约束编辑**：在线维护 `conversation > session > project > system` 规则，保存时自动对常见凭据脱敏。
-- **延迟人工裁决队列**：查看阻塞项、采纳推荐选项或拒绝。
-- **JSONL 审计日志查看**：展示 `allow`/`deny`/异常行统计卡片，支持按裁决、严重度、关键字筛选与脱敏摘要预览。
+DSH Web UI 与 OpenClaw Control UI 同时提供设置页管理台和**独立悬浮评审抽屉**，与 CLI 共享同一套 `.agent-booster/` 原子落盘文件：
+- **统一三模式切换**：一键在 `approval` / `supervision` / `progression` 间切换（临时文件 + `fsync` + 原子替换；旧版 `advisor` 作为兼容别名自动映射到 `progression`）。
+- **可拖拽悬浮 FAB 与抽屉**：支持自由拖拽、视口边界吸附、`Alt+Shift+A` 唤起/收起、`Esc` 关闭、`Shift+Arrow` 键盘微调、`⌖` 一键复位与边缘最小化标签。
+- **Harness 模型发现与选择（`lib/harness-models.js`）**：从宿主配置自动读取并按 provider 分组展示 `{provider}/{model_name}`，供评审引擎按需选用。
+- **四层约束与实时会话禁令**：在线维护 `conversation > session > project > system` 规则及实时 `禁止: ...` 条目（支持增删），保存时自动对常见凭据脱敏。
+- **延迟人工裁决队列与探索面板**：查看阻塞项、采纳推荐选项或拒绝；查看多路线探索状态并支持 `clearExploration` 一键清理。
+- **SHA-256 哈希链审计日志**：展示 `allow` / `deny` / 异常行统计卡片与哈希链校验状态，支持按裁决、严重度、关键字筛选与脱敏摘要预览。
 
-> DSH Web 宿主集成入口位于 `lib/index.js`（保留 `inject = ["skills"]` 兼容 headless/旧版，可选挂载 `agentBoosterUi` 服务与 `/api/agent-booster/*` 路由）与 `lib/client.js`（基于 `window.__ModuleLoader__` 与纯 `react.createElement`，自动兼容 DSH `0.2.x`–`0.4.x` 的 `settings.section`、`settings.plugins.tab` 与 `settings.plugin.item` 插槽，零运行时依赖）。
+> DSH Web 宿主集成入口位于 `lib/index.js`（保持 `export const inject = ["skills"]` 兼容 headless 与旧版，内置 `safeGetHostConfig(ctx)` 避免 Cordis 4 严格 Proxy 报错 `cannot get property "config" without inject`；可选挂载 `agentBoosterUi` 服务与 `/api/agent-booster/*` 路由）与 `lib/client.js`（基于 `window.__ModuleLoader__` 与纯 `react.createElement`，自动兼容 DSH `0.2.x`–`0.4.x` 插槽，零运行时依赖）。
 
 ## 核心模式与能力
 
-- **四种运行模式**：
+- **三大统一运行模式**（兼容旧别名 `advisor` → `progression`）：
   - `approval`（默认）：对越过风险边界的工具调用、命令或方案做 `allow` / `deny` / 升级裁决。
   - `supervision`：只否决预执行复核，绝不放宽既有 `ask` / `deny` / `never`。
-  - `progression`：持续识别会话中的问题、可选项与 AI 建议；可自动裁决项通过则 `allow`，不通过则 `ask_followup` 追问或 `revise` 要求修改；**必须人工裁决**项写入延迟队列（`defer_human`），直到零自主推进空间时一次性汇总请用户拍板。
-  - `advisor`（持续会话评审）：持续旁听会话可见对话，支持四层约束（`conversation > session > project > system`）、四级严重度（`info`/`nit`/`concern`/`blocker`）、`source.kind: "advisor"` 自评审排除、增量评审（`### Session update`）、保守默认（`Nothing to add`）及仅对用户可见的 QA 通道。
+  - `progression`（含持续会话评审）：持续旁听会话可见对话，支持四层约束（`conversation > session > project > system`）、四级严重度（`info` / `nit` / `concern` / `blocker`）、`source.kind: "advisor"` 自评审排除、增量评审（`### Session update`）与保守默认（`Nothing to add`）；可自动裁决项通过则 `allow`，不通过则 `ask_followup` 追问或 `revise` 要求修改；**必须人工裁决**项写入延迟队列（`defer_human`），直到零自主推进空间时一次性汇总请用户拍板。
+- **原生 DSH Advisor 引擎（`lib/advisor-llm.js`）**：挂载 `session/event`、`tools/pre-execute` 瀑布流及 `ctx.agents` 收件箱（`followup` / `steer` / `inject`）；支持通过 `llm.stream` 进行实时评审，并在模型不可用时自动降级到确定性规则；提供仅面板可见的 `askAdvisor`（「向评审员提问（不注入主会话）」）与 `resetAdvisorSession`（「新建评审」）。
+- **多路线探索闭环**：当存在多个候选路线且无法提前确定最优解时，按 `explore_all` → `explore_remaining` → `converge_best` 状态机持久化到 `exploration.json`，配合 `agent/turn-stopping` 自动续推，直至各路线完成验证并收敛到最佳方案。
 - **可选交付时复核**：长耗时任务完成修改后、向用户汇报前，可增加一层只读深度复核，高风险项强制返回 `revise` 或 `defer_human`。
 - **假进度 / 空转检测（`nudge_continue`）**：当主会话仅回复状态文本（如“正在处理”）且没有任何运行中的后台任务、活跃子代理或后续工具调用时，自动触发催办并指明下一步具体动作。
 - **确定性快筛与风险评分（`riskScore` / `fastPathAllow`）**：常规只读操作在本地毫秒级判定零风险放行，仅命中高危操作符、敏感路径、破坏性命令、外联网络或截断证据时升级复核。
@@ -130,10 +133,21 @@ python3 skills/agent-booster/scripts/redact_and_check.py status \
 ## 测试与校验
 
 ```bash
-npm run check:bundle   # 校验 lib/skill-content.js 与 SKILL.md 同步
+npm run check:bundle   # 校验 lib/skill-content.js 与 OpenClaw Control UI 构建产物同步
 npm test               # Python 辅助脚本单元测试
-npm run test:ui        # Node 本地状态层与 DSH Web Client 契约测试
+npm run test:ui        # 9 组 Node 测试套件（store、client、openclaw、preview_server、session_driver、dsh_hooks、harness_models、floating_drawer_geometry、dsh_native_advisor）
 ```
+
+## 版本更新（v1.5.7 – v1.5.8）
+
+- **v1.5.8**：
+  - 修复 DSH Cordis 4 严格代理环境下未注入 `config` 服务导致的 `cannot get property "config" without inject` 报错：在 `lib/index.js` 新增 `safeGetHostConfig(ctx)`，保持 `export const inject = ["skills"]` 不变，并补充回归测试（`tests/dsh_hooks.test.mjs`）。
+  - 同步更新 `package.json`、`.claude-plugin/plugin.json`、`openclaw.plugin.json` 与 `README.md`。
+- **v1.5.7**：
+  - 统一三大模式（`approval` / `supervision` / `progression`），原 `advisor` 并入 `progression` 并保留兼容别名。
+  - 新增 DSH Web UI 与 OpenClaw Control UI 独立可拖拽悬浮评审抽屉（支持 `Alt+Shift+A`、`Esc`、`Shift+Arrow`、`⌖` 复位与边缘最小化标签）。
+  - 新增 Harness 配置模型发现（`lib/harness-models.js`）、多路线探索闭环（`exploration.json` + `clearExploration`）与原生 DSH Advisor 引擎（`lib/advisor-llm.js`，含面板专属 `askAdvisor` / `resetAdvisorSession`）。
+  - 新增实时自定义会话禁令（`禁止: ...` 增删），并扩充至 9 组 Node 契约与回归测试套件。
 
 ## 致谢与友情链接（Acknowledgements）
 
