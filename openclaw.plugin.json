@@ -23,6 +23,8 @@
       "order": 10,
       "properties": [
         "mode",
+        "autoDrive",
+        "injectInfo",
         "enforcement",
         "enforceBeforeToolCall",
         "maxRounds"
@@ -41,7 +43,7 @@
   "uiHints": {
     "mode": {
       "label": "Default mode",
-      "help": "Default review mode for new sessions: approval, supervision, progression, or advisor."
+      "help": "Default review mode for new sessions: approval, supervision, or progression (legacy alias: advisor -> progression)."
     },
     "enforcement": {
       "label": "Enforcement policy",
@@ -66,6 +68,15 @@
       "help": "Directory storing config.json, constraints.json, queue.json, and audit.jsonl. Default: .agent-booster.",
       "placeholder": ".agent-booster",
       "advanced": true
+    },
+    "autoDrive": {
+      "label": "Enable auto-drive replies",
+      "help": "Allow progression mode to inject redacted continuation nudges tagged source.kind=advisor when no human blocker is pending."
+    },
+    "injectInfo": {
+      "label": "Inject info-level notes",
+      "help": "Keep conservative false by default so info-level notes stay out of the main agent session.",
+      "advanced": true
     }
   },
   "configSchema": {
@@ -77,10 +88,9 @@
         "enum": [
           "approval",
           "supervision",
-          "progression",
-          "advisor"
+          "progression"
         ],
-        "description": "Default Agent Booster mode."
+        "description": "Default Agent Booster mode (advisor accepted as legacy alias mapped to progression)."
       },
       "enforcement": {
         "type": "string",
@@ -107,13 +117,21 @@
       "stateDir": {
         "type": "string",
         "description": "Optional path to the shared .agent-booster state directory."
+      },
+      "autoDrive": {
+        "type": "boolean",
+        "description": "Allow automatic continuation nudges in progression mode."
+      },
+      "injectInfo": {
+        "type": "boolean",
+        "description": "Allow injecting info-level review notes into the main session."
       }
     }
   },
   "controlUi": {
-    "entry": "dist/control-ui/72016d2acaea3b6655b5c13e637f3c031386532132e82b7c20a0e39a6a79d9d0/index.js",
+    "entry": "dist/control-ui/9cae28d719f105aeadb2fcdbb819fc8492fb796b45d8bb0bbf12098c5e39c3da/index.js",
     "styles": [
-      "dist/control-ui/72016d2acaea3b6655b5c13e637f3c031386532132e82b7c20a0e39a6a79d9d0/index.css"
+      "dist/control-ui/9cae28d719f105aeadb2fcdbb819fc8492fb796b45d8bb0bbf12098c5e39c3da/index.css"
     ]
   }
 }
