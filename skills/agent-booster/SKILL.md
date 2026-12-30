@@ -53,6 +53,14 @@ session advisor** (`advisor` mode) capabilities.
 3. **Never silently grant high-risk or irreversible actions.** Ambiguity on
    safety or missing evidence still fails closed (`revise`, `ask_followup`, or
    `defer_human`/`deny`).
+4. **Adaptive route selection & multi-branch exploration.** When generating an
+   auto-progression nudge from the main agent's latest reply:
+   - If one candidate route is clearly optimal (safe, reversible, and satisfies
+     all active constraints), guide the main agent directly along that route.
+   - If multiple viable routes exist and optimality cannot be determined with
+     confidence, instruct the main agent to **safely try and benchmark EVERY
+     candidate route first**, record objective comparison evidence, and only
+     then synthesize and plan the next convergence step.
 
 ## Workflow
 

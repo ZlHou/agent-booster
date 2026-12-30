@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBoosterStore } from "../lib/store.js";
+import { discoverHarnessModels } from "../lib/harness-models.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const defaultUiHtmlPath = join(__dirname, "..", "ui", "index.html");
@@ -167,7 +168,12 @@ export function createPreviewServer(options = {}) {
           query: url.searchParams.get("query") || "",
           limit: Number(url.searchParams.get("limit") || 100),
         };
-        sendJson(res, 200, store.getSnapshot(filters));
+        const discovered = discoverHarnessModels({ harness: "auto" });
+        sendJson(res, 200, {
+          ...store.getSnapshot(filters),
+          availableModels: discovered.models,
+          modelSources: discovered.sources,
+        });
         return;
       }
 
