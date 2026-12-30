@@ -226,6 +226,60 @@
   font-size: 13px;
 }
 
+.ab-oc-banner[hidden],
+.ab-oc-fab-badge[hidden],
+.ab-oc-drawer[hidden],
+.ab-oc-fab-group[hidden],
+.ab-oc-fab-tab[hidden] {
+  display: none !important;
+}
+
+.ab-oc-fab-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ab-oc-fab-minimize {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d1d5db);
+  background: var(--card, #ffffff);
+  color: var(--muted, #6b7280);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+}
+
+.ab-oc-fab-minimize:hover {
+  color: var(--text, #1f2937);
+}
+
+.ab-oc-fab-tab {
+  position: fixed;
+  right: 0;
+  bottom: 28px;
+  padding: 8px 6px;
+  border-radius: 8px 0 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-right: none;
+  background: rgba(37, 99, 235, 0.9);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: -2px 4px 14px rgba(37, 99, 235, 0.28);
+  writing-mode: vertical-rl;
+  letter-spacing: 1px;
+}
+
+.ab-oc-fab-tab:hover {
+  background: #1d4ed8;
+}
+
 .ab-oc-fab-root {
   position: fixed;
   right: 20px;
