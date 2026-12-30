@@ -40,6 +40,8 @@ try {
   for (const required of [
     "agent-booster.snapshot",
     "agent-booster.mode.set",
+    "agent-booster.policy.set",
+    "agent-booster.session.nudge",
     "agent-booster.enforcement.set",
     "agent-booster.kill-switch.set",
     "agent-booster.constraints.save",
@@ -66,7 +68,7 @@ try {
 
   // Initial snapshot
   const snap0 = await invokeRpc("agent-booster.snapshot", { limit: 10 });
-  assert.equal(snap0.config.mode, "advisor");
+  assert.equal(snap0.config.mode, "progression");
   assert.equal(snap0.pluginConfig.enforceBeforeToolCall, true);
 
   // Mode, enforcement, constraints
@@ -99,6 +101,23 @@ try {
   assert.equal(verified.total, 1);
   assert.equal(verified.verified, 1);
 
+  // Policy toggle + session nudge (fallback when host has no session injector)
+  const pol = await invokeRpc("agent-booster.policy.set", { autoDrive: true, injectInfo: false, maxRounds: 2 });
+  assert.equal(pol.autoDrive, true);
+  assert.equal(pol.injectInfo, false);
+  assert.equal(pol.maxRounds, 2);
+
+  const nudge1 = await invokeRpc("agent-booster.session.nudge", { sessionKey: "sess-oc-1", reason: "Check next step" });
+  assert.equal(nudge1.sent, false);
+  assert.equal(nudge1.fallback, "clipboard");
+  assert.equal(nudge1.reason, "host_session_send_unavailable");
+  assert.equal(nudge1.sessionKey, "sess-oc-1");
+  assert.ok(nudge1.message.includes("advisor"));
+
+  const snapScoped = await invokeRpc("agent-booster.snapshot", { sessionKey: "sess-oc-1", limit: 10 });
+  assert.equal(snapScoped.audit.filteredTotal, 1);
+  assert.ok(snapScoped.sessions.includes("sess-oc-1"));
+
   // Kill-switch pauses hook
   const killed = await invokeRpc("agent-booster.kill-switch.set", { disabled: true });
   assert.equal(killed.disabled, true);
@@ -129,7 +148,55 @@ try {
   assert.equal(typeof pageRegs[0].mount, "function");
   disposeAll();
 
-  console.log("PASS: OpenClaw Option C plugin (RPC, CLI, before_tool_call, Control UI entry) tests succeeded.");
+  // 4. Cross-harness session injection test (mock OpenClaw/DSH/generic host with sendSessionMessage)
+  const injectedMessages = [];
+  const rpcsInject = new Map();
+  openclawPlugin.register({
+    pluginConfig: { stateDir: tmpDir, mode: "progression", autoDrive: true, maxRounds: 5 },
+    registerGatewayMethod(name, handler) {
+      rpcsInject.set(name, handler);
+    },
+    async sendSessionMessage(payload) {
+      injectedMessages.push(payload);
+    },
+  });
+  const nudgeSent = await new Promise((resolve, reject) => {
+    rpcsInject.get("agent-booster.session.nudge")({
+      params: { sessionKey: "sess-oc-live", reason: "Drive next step" },
+      respond(ok, payload, err) {
+        if (ok) resolve(payload);
+        else reject(new Error(err?.message || "rpc error"));
+      },
+    });
+  });
+  // First clear kill-switch from step 2
+  assert.equal(nudgeSent.sent, false);
+  assert.equal(nudgeSent.reason, "kill_switch_enabled");
+
+  await new Promise((resolve, reject) => {
+    rpcsInject.get("agent-booster.kill-switch.set")({
+      params: { disabled: false },
+      respond(ok, payload, err) {
+        if (ok) resolve(payload);
+        else reject(new Error(err?.message || "rpc error"));
+      },
+    });
+  });
+  const nudgeSent2 = await new Promise((resolve, reject) => {
+    rpcsInject.get("agent-booster.session.nudge")({
+      params: { sessionKey: "sess-oc-live", reason: "Drive next step" },
+      respond(ok, payload, err) {
+        if (ok) resolve(payload);
+        else reject(new Error(err?.message || "rpc error"));
+      },
+    });
+  });
+  assert.equal(nudgeSent2.sent, true);
+  assert.equal(nudgeSent2.injector, "host.sendSessionMessage");
+  assert.equal(injectedMessages.length, 1);
+  assert.equal(injectedMessages[0].source.kind, "advisor");
+
+  console.log("PASS: OpenClaw v1.5.4 plugin (unified mode, session scoping, nudge driver, Control UI) tests succeeded.");
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

@@ -163,11 +163,11 @@ try {
       "Content-Type": "application/json",
       Authorization: `Bearer ${authToken}`,
     },
-    body: JSON.stringify({ mode: "advisor" }),
+    body: JSON.stringify({ mode: "progression" }),
   });
   assert.equal(okPost.status, 200);
-  assert.equal(okPost.json.mode, "advisor");
-  assert.equal(store.getConfig().mode, "advisor");
+  assert.equal(okPost.json.mode, "progression");
+  assert.equal(store.getConfig().mode, "progression");
 
   console.log("PASS: preview-server CSRF & Host/Origin/Content-Type/Token security regression tests succeeded.");
 } finally {
