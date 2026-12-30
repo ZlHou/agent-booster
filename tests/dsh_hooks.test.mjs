@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { apply, evaluateReviewEvent } from "../lib/index.js";
+import { createBoosterStore } from "../lib/store.js";
+
+const dir = mkdtempSync(join(tmpdir(), "ab-dsh-hooks-"));
+
+try {
+  // 1. Minimal Cordis-like DSH host with ctx.on() and ctx.provide()
+  const listeners = new Map();
+  let providedUi = null;
+  const ctx = {
+    skills: { registerProvider: () => {} },
+    on(eventName, handler) {
+      if (!listeners.has(eventName)) listeners.set(eventName, []);
+      listeners.get(eventName).push(handler);
+    },
+    provide(name, svc) {
+      if (name === "agentBoosterUi") providedUi = svc;
+    },
+    get: () => null,
+  };
+
+  apply(ctx, { stateDir: dir, defaultMode: "progression" });
+  assert.ok(providedUi, "uiService should be provided");
+  assert.ok(listeners.has("before_tool_call"), "should attach before_tool_call");
+  assert.ok(listeners.has("tool/before"), "should attach tool/before");
+  assert.ok(listeners.has("session/message"), "should attach session/message");
+
+  // 2. Default: enforceBeforeToolCall=false -> logs wouldDeny without blocking
+  await providedUi.setPolicy({ reviewModel: "deepseek-reasoner" });
+  const auditOnly = listeners.get("tool/before")[0]({
+    toolName: "bash",
+    sessionKey: "dsh-sess-1",
+    params: { command: "rm -rf /tmp/danger" },
+  });
+  assert.equal(auditOnly, undefined, "should NOT block when enforceBeforeToolCall is false");
+
+  // 3. Enable enforceBeforeToolCall -> blocks destructive command
+  await providedUi.setPolicy({ enforceBeforeToolCall: true });
+  const blocked = listeners.get("before_tool_call")[0]({
+    toolName: "bash",
+    sessionKey: "dsh-sess-1",
+    params: { command: "rm -rf /tmp/prod" },
+  });
+  assert.ok(blocked && blocked.block === true, "should block destructive command when enforceBeforeToolCall=true");
+  assert.match(blocked.blockReason, /destructive_command/);
+  assert.match(blocked.blockReason, /deepseek-reasoner/);
+
+  // 4. Secret leak detection
+  const secretHit = listeners.get("session/message")[0]({
+    sessionKey: "dsh-sess-1",
+    text: "export api_key=sk-1234567890abcdefghijklmnop",
+  });
+  assert.ok(secretHit && secretHit.block === true, "should catch secret leak in session/message");
+  assert.match(secretHit.blockReason, /secret_detected/);
+
+  // 5. Self-review exclusion: advisor-injected messages must be skipped
+  const beforeSnap = await providedUi.getSnapshot({ sessionKey: "dsh-sess-1" });
+  const beforeCount = beforeSnap.audit.total;
+  const skippedAdvisor = await providedUi.reviewEvent({
+    sessionKey: "dsh-sess-1",
+    sourceKind: "advisor",
+    text: "[Agent Booster | advisor (round 1/8)] rm -rf /tmp/fake",
+  });
+  assert.equal(skippedAdvisor.skipped, true);
+  assert.equal(skippedAdvisor.reason, "self_review_excluded");
+  const afterSnap = await providedUi.getSnapshot({ sessionKey: "dsh-sess-1" });
+  assert.equal(afterSnap.audit.total, beforeCount, "advisor message must not create audit record");
+
+  // 6. autoReview=false bypasses hook
+  await providedUi.setPolicy({ autoReview: false });
+  const disabledReview = listeners.get("before_tool_call")[0]({
+    toolName: "bash",
+    sessionKey: "dsh-sess-1",
+    params: { command: "rm -rf /tmp/should-skip" },
+  });
+  assert.equal(disabledReview, undefined);
+
+  // 7. Verify direct evaluateReviewEvent + hash chain integrity
+  const store = createBoosterStore({ stateDir: dir });
+  const chain = store.verifyAuditChain();
+  assert.equal(chain.valid, true, "audit hash chain must remain valid");
+  assert.equal(chain.total, 3, "should have exactly 3 real review records");
+
+  // 8. Verify kill-switch bypass
+  await providedUi.setPolicy({ autoReview: true });
+  await providedUi.setKillSwitch({ disabled: true });
+  const ksRes = evaluateReviewEvent(store, { text: "rm -rf /" }, "test");
+  assert.equal(ksRes.skipped, true);
+  assert.equal(ksRes.reason, "kill_switch_enabled");
+
+  console.log("PASS: DSH active review hooks, self-review exclusion, reviewModel, and kill-switch tests succeeded.");
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
