@@ -153,7 +153,89 @@ try {
     rmSync(strictDir, { recursive: true, force: true });
   }
 
-  console.log("PASS: DSH active review hooks, custom constraints, resetRounds, Cordis strict-proxy config guard, and kill-switch tests succeeded.");
+  // 13. Every clean main agent reply MUST be reviewed & recorded (nested payloads, legacy hooks, dedupe, optional llm inject)
+  const allReplyDir = mkdtempSync(join(tmpdir(), "ab-dsh-all-replies-"));
+  try {
+    const rListeners = new Map();
+    let rUi = null;
+    let llmCalls = 0;
+    const rCtx = {
+      skills: { registerProvider: () => {} },
+      on(ev, fn) {
+        if (!rListeners.has(ev)) rListeners.set(ev, []);
+        rListeners.get(ev).push(fn);
+      },
+      provide(name, svc) {
+        if (name === "agentBoosterUi") rUi = svc;
+      },
+      inject(deps, cb) {
+        if (Array.isArray(deps) && deps.includes("llm")) {
+          cb({
+            llm: {
+              async stream() {
+                llmCalls += 1;
+                return '{"severity":"info","summary":"Looks clean.","guidance":""}';
+              },
+            },
+          });
+        }
+      },
+      get: () => null,
+    };
+
+    apply(rCtx, { stateDir: allReplyDir, defaultMode: "progression" });
+    assert.ok(rUi, "rUi should be provided");
+
+    // 13a. Nested session/event data.message object with content array
+    rListeners.get("session/event")[0](
+      { id: "sess-nested" },
+      {
+        type: "assistant/message",
+        data: {
+          message: {
+            role: "assistant",
+            content: [{ type: "thinking", text: "internal" }, { type: "text", text: "已完成第一步检查。" }],
+          },
+        },
+      },
+    );
+    // 13b. Duplicate emission of the exact same reply via legacy session/message (must dedupe)
+    rListeners.get("session/message")[0]({
+      sessionKey: "sess-nested",
+      role: "assistant",
+      text: "已完成第一步检查。",
+    });
+    // 13c. Generic session/event type="message" with role="assistant" & output_text block
+    rListeners.get("session/event")[0](
+      { sessionId: "sess-nested" },
+      {
+        type: "message",
+        data: {
+          role: "assistant",
+          output: [{ type: "output_text", text: "第二步构建已通过。" }],
+        },
+      },
+    );
+    // 13d. Clean reply arriving only on legacy session/message
+    rListeners.get("session/message")[0]({
+      sessionKey: "sess-nested",
+      role: "assistant",
+      content: "全部任务已顺利完成。",
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const rSnap = await rUi.getSnapshot({ sessionKey: "sess-nested" });
+    assert.equal(rSnap.audit.total, 3, "should record exactly 3 reviewed clean replies (deduping duplicate emission)");
+    assert.equal(llmCalls, 3, "optional ctx.inject(['llm']) should review all 3 clean replies via host llm");
+    assert.ok(
+      rSnap.audit.entries.every((e) => e.toolName === "assistant.message" && e.reviewerPath === "llm"),
+      "all clean reply records should be tagged assistant.message and reviewerPath=llm",
+    );
+  } finally {
+    rmSync(allReplyDir, { recursive: true, force: true });
+  }
+
+  console.log("PASS: DSH active review hooks, custom constraints, resetRounds, Cordis strict-proxy config guard, clean-reply review, and kill-switch tests succeeded.");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
