@@ -6,7 +6,7 @@
   中文 | <a href="README.en.md">English</a>
 </p>
 
-<h1 align="center">自动评审推进器（Agent Booster v1.5.8）</h1>
+<h1 align="center">自动评审推进器（Agent Booster v1.5.9）</h1>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/agent-booster-review"><img src="https://img.shields.io/npm/v/agent-booster-review?style=flat-square&color=0969da" alt="npm version" height="20" /></a>
@@ -57,7 +57,7 @@ openclaw plugins install npm:agent-booster-review
 npm install agent-booster-review
 ```
 
-## 内建管理台与悬浮评审面板（v1.5.8）
+## 内建管理台与悬浮评审面板（v1.5.9）
 
 直接运行以下命令即可在本机打开独立管理台（仅监听 `127.0.0.1`，不对外网开放）：
 
@@ -138,8 +138,11 @@ npm test               # Python 辅助脚本单元测试
 npm run test:ui        # 9 组 Node 测试套件（store、client、openclaw、preview_server、session_driver、dsh_hooks、harness_models、floating_drawer_geometry、dsh_native_advisor）
 ```
 
-## 版本更新（v1.5.7 – v1.5.8）
+## 版本更新（v1.5.7 – v1.5.9）
 
+- **v1.5.9**：
+  - 修复 DSH 上干净主 Agent 回复未触发评审与无记录的问题：在 `lib/advisor-llm.js` 递归解包嵌套 `message` / `data` / `payload` / `delta` / `response` / `turn` 与 `output_text` 块，在 `lib/index.js` 统一 `handleAssistantReply()` 覆盖 `session/event` 与旧版消息钩子、新增 2 秒去重窗口，并通过 `ctx.inject(["llm"], ...)` 可选绑定宿主 `llm.stream`（保持 `export const inject = ["skills"]`）。
+  - 补充第 13 组全回复评审与去重回归测试（`tests/dsh_hooks.test.mjs`），版本号同步更新至 `1.5.9`。
 - **v1.5.8**：
   - 修复 DSH Cordis 4 严格代理环境下未注入 `config` 服务导致的 `cannot get property "config" without inject` 报错：在 `lib/index.js` 新增 `safeGetHostConfig(ctx)`，保持 `export const inject = ["skills"]` 不变，并补充回归测试（`tests/dsh_hooks.test.mjs`）。
   - 同步更新 `package.json`、`.claude-plugin/plugin.json`、`openclaw.plugin.json` 与 `README.md`。

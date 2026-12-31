@@ -1,6 +1,6 @@
 {
   "name": "agent-booster-review",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "description": "自动评审推进器（Agent Booster）：只读、失败关闭的多轮安全评审与自主推进插件及跨平台 Agent Skill，内置兼容 DSH 0.2.x–0.4.x 的 Web 管理台与 OpenClaw 原生 Control UI 管理页（模式切换、四层约束编辑、延迟人工裁决队列、SHA-256 哈希链审计日志），兼容 DSH、OpenClaw、Claude Code、Codex、Antigravity (agy) 与 OpenCode。",
   "type": "module",
   "main": "./lib/index.js",
